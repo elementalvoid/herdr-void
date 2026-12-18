@@ -105,8 +105,8 @@ function volume(v, t) {
   const slider = on ? Slider.new(v.volume).w_full().child(
     SliderTrack.new(v.volume).h(16).w_full().flex().items_center().cursor_pointer().child(
       SliderIndicator.new(v.volume).relative().w_full().h(3).rounded(2).bg(t.border)
-        .range_style(fill => fill.bg(t.foreground).rounded(2))
-        .child(SliderThumb.new(v.volume).id("volume-thumb").size(10).rounded(5).bg(t.foreground).ml(-5).mt(-4))))
+        .range_style(fill => fill.bg(t.muted).rounded(2))
+        .child(SliderThumb.new(v.volume).id("volume-thumb").size(10).rounded(5).bg(t.muted).ml(-5).mt(-4))))
     : h_flex().h(16).w_full().items_center().child(div().w_full().h(3).rounded(2).bg(t.border));
   return h_flex().id("volume").gap(10).items_center().h(20).when(!on, el => el.opacity(0.4))
     .tooltip(on ? "Volume " + level + "%" : "Volume")
@@ -161,7 +161,8 @@ export function panel(v, t) {
   const s = v.player, track = s.track;
   const title = track?.title || "Spotify Mini";
   const subtitle = track?.artist || s.error || (s.running === false ? "Press play to resume" : "");
-  const line = subtitle ? title + " — " + subtitle : title;
+  // No track: the status (error, "Press play to resume") stands alone.
+  const line = track ? [title, subtitle].filter(Boolean).join(" — ") : subtitle || title;
   const root = v_flex().id("spotify-panel").size_full().min_h(0).px(10).pt(10).gap(8).bg(t.chrome).text_color(t.foreground)
     .on_size_change((size, cx) => v.resized(size, cx))
     .on_hover((hovered, cx) => { v.hovered = hovered; cx.notify(); });
