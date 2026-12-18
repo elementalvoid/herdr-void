@@ -208,7 +208,7 @@ function upNext(v, t) {
     .child(div().h(14).text_size(11).text_color(t.dim).child("Up next"));
   v.queue.forEach((q, i) => {
     box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).items_center().rounded(4).cursor_pointer()
-      .hover(h => h.bg(t.hover)).tooltip(i ? `Skip ${i + 1} tracks to play this` : "Skip to this track")
+      .hover(h => h.bg(t.hover)).tooltip("Skip to this song")
       .on_click((_e, cx) => v.control("skip", cx, i + 1))
       .child(label([q.title, q.artist].filter(Boolean).join(" — "), 12, t.muted)));
   });
