@@ -147,8 +147,12 @@ const LISTEN = [
   "done",
 ].join("\n");
 
-/** Opens the browser to sign in, waits up to 5 minutes for the callback, and saves the tokens. @param {Context} cx */
-export async function signIn(cx) {
+/**
+ * Starts a sign-in, waits up to 5 minutes for the callback, and saves the tokens.
+ * `onUrl` gets the sign-in link as soon as it's ready; `open` also opens it in the default browser.
+ * @param {Context} cx @param {{ open: boolean, onUrl: (url: string) => void }} how
+ */
+export async function signIn(cx, { open, onUrl }) {
   const id = await clientId();
   const verifier = base64url(randomBytes(48));
   const challenge = base64url(/** @type {Uint8Array} */ (createHash("sha256").update(verifier).digest()));
@@ -159,8 +163,8 @@ export async function signIn(cx) {
     client_id: id, response_type: "code", redirect_uri: REDIRECT_URI, state,
     code_challenge_method: "S256", code_challenge: challenge, scope: SCOPES.join(" "),
   }).toString();
-  const opened = await exec("open", [url]);
-  if (opened.code !== 0) throw new Error("Could not open the browser to sign in.");
+  onUrl(url);
+  if (open && (await exec("open", [url])).code !== 0) throw new Error("Could not open the browser to sign in. Use Copy link.");
   let r;
   try { r = await listening; }
   catch { throw new Error("Sign-in timed out. Try again."); }
