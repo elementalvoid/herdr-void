@@ -410,8 +410,9 @@ export default class SpotifySidebar extends View {
     });
   }
 
-  render() {
-    if (this.settings) return settingsView(this.settings, /** @type {import("./views.js").Theme} */ (theme()));
+  /** @param {Context} cx */
+  render(cx) {
+    if (this.settings) return settingsView(this.settings, /** @type {import("./views.js").Theme} */ (theme()), cx);
     // herdr.d.ts types theme() loosely; its values are #rrggbb colors.
     return panel(this, /** @type {import("./views.js").Theme} */ (theme()));
   }
