@@ -18,7 +18,7 @@ const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
 const SCOPES = [
   "user-read-playback-state", "user-modify-playback-state", "user-library-read", "user-library-modify",
-  "playlist-read-private", "playlist-read-collaborative", "user-read-recently-played",
+  "playlist-read-private", "playlist-read-collaborative",
 ];
 
 /** @type {Session | null | undefined} undefined: not read from the Keychain yet. */

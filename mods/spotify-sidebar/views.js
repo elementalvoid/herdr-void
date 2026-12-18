@@ -155,7 +155,7 @@ export function panel(v, t) {
   const line = track ? [title, subtitle].filter(Boolean).join(" — ") : subtitle || title;
   const root = v_flex().id("spotify-panel").size_full().min_h(0).px(10).pt(10).gap(8).bg(t.chrome).text_color(t.foreground)
     .on_size_change((size, cx) => v.resized(size, cx))
-    .on_hover((hovered, cx) => { v.hovered = hovered; cx.notify(); });
+    .on_hover((hovered, cx) => { v.hovered = hovered; if (hovered) v.wakeOnHover(); cx.notify(); });
   // Full-width square art; clicking it opens Spotify (or settings, signed out). Controls show over it on hover.
   const sleeve = v.cover ? image(v.cover) : image("mods/spotify-sidebar/record.svg");
   const showControls = v.coverHovered || v.pressed != null;

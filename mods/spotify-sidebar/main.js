@@ -67,6 +67,10 @@ export default class SpotifySidebar extends View {
     /** @type {Player} */
     this.player = {};
     this.revision = 0;
+    /** Date.now() of the last player read; polls count from it. */
+    this.lastRead = 0;
+    /** Read the player at the next tick (the pointer reached the panel). */
+    this.wake = false;
     /** @type {import("./spotify").Request[]} */
     this.requests = [];
     this.sending = false;
@@ -123,9 +127,19 @@ export default class SpotifySidebar extends View {
     cx.spawn(async cx => {
       await loadComputerNames();
       await this.refresh(cx);
+      // Ticks every second without calling Spotify; reads the player when a poll is due, when Herdr
+      // becomes the active window, or when the pointer reached the panel (wake).
+      let wasActive = window()?.active !== false;
       for (;;) {
-        await cx.sleep(this.pollDelay());
-        if (window()?.visible !== false) await this.refresh(cx);
+        await cx.sleep(1000);
+        const active = window()?.active !== false;
+        const focused = active && !wasActive;
+        wasActive = active;
+        if (window()?.visible === false) continue;
+        if (focused || this.wake || Date.now() - this.lastRead >= this.pollDelay()) {
+          this.wake = false;
+          await this.refresh(cx);
+        }
       }
     });
     // Redraw just after the displayed second rolls over, so the time advances by exactly one.
@@ -145,8 +159,15 @@ export default class SpotifySidebar extends View {
   pollDelay() {
     if (this.player.signin) return 30000;
     if (this.player.error) return 10000;
-    const left = this.clock?.playing ? (this.clock.duration - this.position()) * 1000 : Infinity;
-    return Math.min(5000, Math.max(0, left) + 600);
+    // Paused or no device: only changes made elsewhere (a phone, the Spotify app) can show up, and
+    // focus/hover read those anyway. Spotify doesn't publish its quota, so stay frugal.
+    if (!this.clock?.playing) return 30000;
+    return Math.min(5000, Math.max(0, (this.clock.duration - this.position()) * 1000) + 600);
+  }
+
+  // The pointer reached the panel: read the player at the next tick unless it was just read.
+  wakeOnHover() {
+    if (Date.now() - this.lastRead > 3000) this.wake = true;
   }
 
   /** The playing track's position in seconds, from the panel's clock. */
@@ -172,6 +193,7 @@ export default class SpotifySidebar extends View {
 
   /** @param {Context} cx */
   async refresh(cx) {
+    this.lastRead = Date.now();
     const revision = this.revision;
     const started = Date.now();
     /** @type {Player} */
