@@ -1,4 +1,7 @@
 {
   "place": "none",
-  "title": "Spotify Sidebar"
+  "title": "Spotify Sidebar",
+  "palette": [
+    { "title": "Spotify settings", "command": "spotify-sidebar.settings", "words": "client id spotify" }
+  ]
 }

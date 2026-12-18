@@ -7,6 +7,7 @@ import { platform } from "os";
 import { pinPlaylist, readPins } from "./pins.js";
 import { coverAsset } from "./display.js";
 import { panel } from "./views.js";
+import { openSettings, settingsState, settingsView } from "./settings.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("./spotify").Player} Player */
@@ -41,6 +42,8 @@ async function spotify(command, ...args) {
 export default class SpotifySidebar extends View {
   /** @param {unknown} _p @param {Context} cx */
   init(_p, cx) {
+    // Opened as the settings dialog: none of the player's state or polling.
+    if (props()?.view === "settings") { this.settings = settingsState(cx); return; }
     // block: the layout block id the docked player resizes when its pin list opens.
     /** @type {string | undefined} */
     this.dock = (/** @type {{ block?: string } | null} */ (props()) ?? {}).block;
@@ -99,7 +102,8 @@ export default class SpotifySidebar extends View {
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
-        if (transportKeys.includes(command)) this.control(command, cx);
+        if (command === "settings") openSettings();
+        else if (transportKeys.includes(command)) this.control(command, cx);
       }
     });
     cx.spawn(async cx => {
@@ -407,6 +411,7 @@ export default class SpotifySidebar extends View {
   }
 
   render() {
+    if (this.settings) return settingsView(this.settings, /** @type {import("./views.js").Theme} */ (theme()));
     // herdr.d.ts types theme() loosely; its values are #rrggbb colors.
     return panel(this, /** @type {import("./views.js").Theme} */ (theme()));
   }

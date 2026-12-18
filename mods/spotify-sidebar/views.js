@@ -4,6 +4,7 @@ import { h_flex, v_flex, Input, Slider, SliderTrack, SliderIndicator, SliderThum
 import { keys, settings } from "herdr";
 import { scrollDistance } from "./display.js";
 import { formatShortcut } from "./shortcut.js";
+import { openSettings } from "./settings.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-kit").Color} Color */
@@ -194,6 +195,8 @@ export function panel(v, t) {
       .child(h_flex().h(22).flex_none().items_center().justify_between()
         .child(h_flex().id("pins-toggle").gap(6).items_center().cursor_pointer().on_click((_e, cx) => v.togglePins(cx))
           .child(label(v.pinsOpen ? "▾" : "▸", 11, t.muted)).child(label("Pinned playlists", 12, t.muted)))
-        .when(v.pinsOpen && !v.editing, el => el.child(button(t, "new-pin", "Pin a playlist", cx => v.editPin(cx), { text: "+ Pin" }))))
+        .child(h_flex().gap(2).items_center()
+          .when(v.pinsOpen && !v.editing, el => el.child(button(t, "new-pin", "Pin a playlist", cx => v.editPin(cx), { text: "+ Pin" })))
+          .child(button(t, "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 22 }))))
       .when(v.pinsOpen, el => el.child(pinList(v, t))));
 }
