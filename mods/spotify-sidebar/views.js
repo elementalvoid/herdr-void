@@ -78,8 +78,7 @@ const ON = "#1ed760";
 function controls(v, t) {
   const s = v.player;
   const bindings = keys();
-  // A restricted device (Sonos) rejects every command from apps.
-  const off = !v.mac || !s.running || Boolean(s.device?.restricted);
+  const off = !v.mac || !s.running;
   /** @param {string} cmd @param {string} glyph @param {string} tip @param {{ size?: number, disabled?: boolean, on?: boolean }} [opts] */
   const control = (cmd, glyph, tip, { size = 36, disabled = off, on = false } = {}) => {
     const key = globalChord(cmd, bindings, v.mac);
@@ -108,7 +107,7 @@ function controls(v, t) {
 // Spotify closed: an inert, dimmed track keeps the row (and the panel's spacing) in place.
 /** @param {Mini} v @param {Theme} t */
 function volume(v, t) {
-  const on = v.player.running === true && !v.player.device?.restricted;
+  const on = v.player.running === true;
   const level = v.dragVolume ?? v.player.volume ?? 0;
   const slider = on ? Slider.new(v.volume).w_full().child(
     SliderTrack.new(v.volume).h(16).w_full().flex().items_center().cursor_pointer().child(
@@ -168,12 +167,10 @@ const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent:
 function device(v, t) {
   const d = v.player.device;
   const text = d ? deviceName(d) : (v.player.signin ? "Not signed in" : "No active device");
-  const tip = d?.restricted ? `Spotify doesn't let apps control ${d.name}. Use the Spotify app, or pick another device.` : "Choose where Spotify plays";
   return h_flex().id("device").h(20).flex_none().gap(6).items_center().text_color(t.muted).cursor_pointer()
-    .hover(h => h.text_color(t.foreground)).tooltip(tip)
+    .hover(h => h.text_color(t.foreground)).tooltip("Choose where Spotify plays")
     .on_click(() => v.player.signin ? openSettings() : v.openDevices())
     .child(icon(deviceIcon(d?.type ?? "Computer"), 13)).child(label(text, 12, t.muted))
-    .when(Boolean(d?.restricted), el => el.child(label("· view only", 11, t.dim)))
     .child(label("⌄", 11, t.dim));
 }
 

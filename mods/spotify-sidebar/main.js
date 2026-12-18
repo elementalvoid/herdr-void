@@ -241,8 +241,6 @@ export default class SpotifySidebar extends View {
     if (!this.mac) return;
     const s = this.player;
     if (s.signin) { openSettings(); return; }
-    // Spotify rejects every app command for a restricted device (a Sonos picked in the Spotify app).
-    if (s.device?.restricted && command !== "device") return;
     if (command === "louder" || command === "quieter") {
       // Snap to even levels, so every press moves exactly 2% even from an odd level.
       const base = 2 * Math.round((s.volume ?? 0) / 2);

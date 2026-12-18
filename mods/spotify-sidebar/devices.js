@@ -65,7 +65,7 @@ export function devicesState(cx) {
 /** @param {ReturnType<typeof devicesState>} s @param {ApiDevice} d @param {Context} cx */
 function pick(s, d, cx) {
   if (d.is_active) { closeOverlay(props().overlay); return; }
-  if (s.moving || d.is_restricted) return;
+  if (s.moving) return;
   s.moving = d.id;
   s.error = "";
   cx.notify();
@@ -88,8 +88,7 @@ export function devicesView(s, t, _cx) {
   const list = v_flex().id("devices").flex_1().min_h(0).overflow_y_scrollbar();
   for (const d of s.list) {
     list.child(h_flex().id(`device-${d.id}`).h(32).flex_none().px(8).gap(10).items_center().rounded(6)
-      .when(!d.is_restricted, el => el.cursor_pointer().hover(h => h.bg(t.hover)).on_click((_e, cx) => pick(s, d, cx)))
-      .when(d.is_restricted, el => el.opacity(0.5).tooltip("Spotify doesn't let apps control this device. Use the Spotify app."))
+      .cursor_pointer().hover(h => h.bg(t.hover)).on_click((_e, cx) => pick(s, d, cx))
       .child(svg(`mods/spotify-sidebar/${deviceIcon(d.type)}.svg`).size(14).flex_none().text_color(d.is_active ? t.accent : t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(d.is_active ? t.accent : t.foreground).child(deviceName(d)))
       .child(div().text_size(11).text_color(t.dim).child(s.moving === d.id ? "…" : d.type)));
