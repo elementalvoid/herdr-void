@@ -1,9 +1,9 @@
 // The Playlists dialog: the same mod opened with props { view: "playlists", context }.
-// It doesn't play anything itself: it hands the URI to the panel (PLAY_KEY), which knows whether to
-// use the Web API or, for a restricted device, the desktop app.
+// It doesn't play anything itself: it leaves the URI in PLAY_KEY and runs spotify-sidebar.play-picked,
+// and the sidebar plays it with the Web API or, for a restricted device, the desktop app.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, openOverlay, props, setShared } from "herdr";
+import { closeOverlay, openOverlay, props, run, setShared } from "herdr";
 import { api } from "./web.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -72,7 +72,9 @@ function visible(s) {
 
 /** @param {Playlist} p */
 function play(p) {
+  // The sidebar plays it: it knows the device (and whether the desktop app must send it).
   setShared(PLAY_KEY, { uri: p.uri, at: Date.now() });
+  run("spotify-sidebar.play-picked");
   closeOverlay(props().overlay);
 }
 

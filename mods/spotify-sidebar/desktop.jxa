@@ -1,0 +1,39 @@
+// Sends one command to the Spotify desktop app, which passes it on to the device it controls.
+// Used only while a restricted device (Sonos) plays: the Web API refuses those.
+// osascript -l JavaScript desktop.jxa <command> [value]  →  prints "ok" or "closed"
+ObjC.import("AppKit");
+
+function run(argv) {
+  const [command, value] = argv;
+  const running = $.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.spotify.client");
+  // count is a bridged object (always truthy): compare it as a number.
+  if (!Number(running.count)) return "closed";
+  const spotify = running.objectAtIndex(0);
+  const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  // Target the process, not the bundle id: an event to a bundle id relaunches a Spotify that is quitting.
+  const app = Application(Number(spotify.processIdentifier));
+  switch (command) {
+    case "play": app.play(); break;
+    case "pause": app.pause(); break;
+    case "next": app.nextTrack(); break;
+    case "previous": app.previousTrack(); break;
+    case "play-uri":
+      if (!/^spotify:[a-z]+:[A-Za-z0-9]+$/.test(value)) throw new Error("Unknown Spotify URI.");
+      app.playTrack(value);
+      break;
+    case "volume": app.soundVolume = Math.max(0, Math.min(100, Math.round(Number(value)))); break;
+    case "seek": app.playerPosition = Math.max(0, Number(value)); break;
+    case "shuffle": app.shuffling = value === "true"; break;
+    case "repeat": app.repeating = value === "true"; break;
+    default: throw new Error("Unknown command: " + command);
+  }
+  // play track brings Spotify's window forward, sometimes a moment later. If something else was in
+  // front, give it the front back (Spotify's window stays where it was, behind).
+  if (command === "play-uri" && !spotify.active && !front.isEqual(spotify)) {
+    for (let i = 0; i < 20; i++) {
+      delay(0.1);
+      if (spotify.active) { front.activateWithOptions(0); break; }
+    }
+  }
+  return "ok";
+}

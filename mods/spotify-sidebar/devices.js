@@ -1,8 +1,8 @@
 // The device picker: the same mod opened as a popup with props { view: "devices" }.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, props, setShared } from "herdr";
-import { NUDGE_KEY, api } from "./web.js";
+import { closeOverlay, exec, props, run } from "herdr";
+import { api } from "./web.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -73,7 +73,7 @@ function pick(s, d, cx) {
     try {
       // Without `play`, the new device keeps the current play/pause state.
       await api(cx, "PUT", "/me/player", { body: { device_ids: [d.id] } });
-      setShared(NUDGE_KEY, Date.now());
+      run("spotify-sidebar.refresh");
       closeOverlay(props().overlay);
     } catch (e) { s.error = message(e); }
     finally { s.moving = null; cx.notify(); }

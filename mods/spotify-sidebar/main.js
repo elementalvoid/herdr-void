@@ -9,7 +9,7 @@ import { panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
 import { devicesState, devicesView, loadComputerNames } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
-import { AUTH_KEY, NUDGE_KEY, api } from "./web.js";
+import { api } from "./web.js";
 import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -33,13 +33,14 @@ async function downloadCover(url, file) {
 }
 
 /**
- * Runs one AppleScript command in the Spotify desktop app. The Web API can't control a restricted
+ * Runs one command in the Spotify desktop app (desktop.jxa). The Web API can't control a restricted
  * device (Sonos answers 403 "Restricted device"), but the desktop app controlling it can.
- * @param {string} command e.g. "pause", "set sound volume to 40"
+ * @param {string} command play, pause, next, previous, play-uri, volume, seek, shuffle or repeat
+ * @param {string | number | boolean} [value]
  */
-async function desktop(command) {
-  const r = await exec("osascript", ["-e", 'if application "Spotify" is not running then return "closed"',
-    "-e", `tell application "Spotify" to ${command}`], { timeout: 30000 });
+async function desktop(command, value) {
+  const r = await exec("osascript", ["-l", "JavaScript", appHome() + "/mods/" + MOD + "/desktop.jxa", command,
+    ...(value === undefined ? [] : [String(value)])], { timeout: 30000 });
   if (r.code !== 0) throw new Error(/-1743/.test(r.stderr) ? "Allow Herdr to control Spotify in Privacy & Security → Automation."
     : r.stderr.trim() || "The Spotify app did not answer.");
   if (r.stdout.trim() === "closed") throw new Error("Open the Spotify app: it's what controls this device.");
@@ -73,10 +74,6 @@ export default class SpotifySidebar extends View {
     this.liked = new Map();
     /** @type {Map<string, string>} Names of playlists playback started from, by URI. */
     this.contexts = new Map();
-    /** @type {string | undefined} The AUTH_KEY/NUDGE_KEY values last refreshed for. */
-    this.nudged = undefined;
-    /** @type {unknown} The last PLAY_KEY request handled; one made before this copy started is never replayed. */
-    this.playSeen = shared(PLAY_KEY);
     /** @type {string | null} The asset path drawn as the sleeve. */
     this.cover = null;
     /** @type {string | null} */
@@ -102,6 +99,13 @@ export default class SpotifySidebar extends View {
         const command = await nextCommand();
         if (command === "settings") openSettings();
         else if (command === "playlists") openPlaylists(this.player.context);
+        // From the Playlists dialog: the playlist it left in PLAY_KEY.
+        else if (command === "play-picked") {
+          const uri = /** @type {{ uri?: string } | undefined} */ (shared(PLAY_KEY))?.uri;
+          if (uri) this.control("play-uri", cx, uri);
+        }
+        // Sign-in changed or a device was picked: read the player now rather than at the next poll.
+        else if (command === "refresh") await this.refresh(cx);
         else if (transportKeys.includes(command)) this.control(command, cx);
       }
     });
@@ -252,7 +256,7 @@ export default class SpotifySidebar extends View {
     if (command === "volume" && s.device && !s.device.supportsVolume) return;
     /** @type {(cx: Context) => Promise<unknown>} */
     let send;
-    /** @type {string | null} The same command for the desktop app, used while a restricted device plays. */
+    /** @type {[string, (string | number | boolean)?] | null} The same command for the desktop app, used while a restricted device plays. */
     let script = null;
     const restricted = Boolean(s.device?.restricted);
     let button = command;
@@ -262,25 +266,25 @@ export default class SpotifySidebar extends View {
         const body = command === "play-uri" ? { context_uri: String(value) } : undefined;
         button = command === "play" ? "toggle" : command;
         send = cx => this.play(cx, body);
-        script = body ? `play track "${body.context_uri.replace(/"/g, "")}"` : "play";
+        script = body ? ["play-uri", body.context_uri] : ["play"];
         this.optimistic({ playing: true });
         break;
       }
       case "pause":
         button = "toggle";
         send = cx => api(cx, "PUT", "/me/player/pause");
-        script = "pause";
+        script = ["pause"];
         this.optimistic({ playing: false });
         break;
       case "next":
       case "previous":
         send = cx => api(cx, "POST", "/me/player/" + command);
-        script = command + " track";
+        script = [command];
         break;
       case "volume": {
         const level = Math.round(Number(value));
         send = cx => api(cx, "PUT", "/me/player/volume", { query: { volume_percent: String(level) } });
-        script = `set sound volume to ${level}`;
+        script = ["volume", level];
         this.player = { ...s, volume: level };
         this.volume.set_value(level);
         break;
@@ -288,14 +292,14 @@ export default class SpotifySidebar extends View {
       case "seek": {
         const seconds = Math.max(0, Number(value));
         send = cx => api(cx, "PUT", "/me/player/seek", { query: { position_ms: String(Math.round(seconds * 1000)) } });
-        script = `set player position to ${seconds.toFixed(1)}`;
+        script = ["seek", seconds.toFixed(1)];
         if (this.clock) this.clock = { ...this.clock, position: seconds, at: Date.now() };
         break;
       }
       case "shuffle": {
         const on = !s.shuffle;
         send = cx => api(cx, "PUT", "/me/player/shuffle", { query: { state: String(on) } });
-        script = `set shuffling to ${on}`;
+        script = ["shuffle", on];
         this.player = { ...s, shuffle: on };
         break;
       }
@@ -304,7 +308,7 @@ export default class SpotifySidebar extends View {
         let mode = nextRepeat(s.repeat);
         if (restricted && mode === "track") mode = "off";
         send = cx => api(cx, "PUT", "/me/player/repeat", { query: { state: mode } });
-        script = `set repeating to ${mode !== "off"}`;
+        script = ["repeat", mode !== "off"];
         this.player = { ...s, repeat: mode };
         break;
       }
@@ -322,8 +326,8 @@ export default class SpotifySidebar extends View {
       default: return;
     }
     if (restricted && script) {
-      const command = script;
-      send = () => desktop(command);
+      const [op, arg] = script;
+      send = () => desktop(op, arg);
     }
     this.revision++;
     // Slider releases and repeated volume keys replace an unsent level; every other press keeps its place.
@@ -431,17 +435,6 @@ export default class SpotifySidebar extends View {
     if (this.settings) return settingsView(this.settings, t, cx);
     if (this.devices) return devicesView(this.devices, t, cx);
     if (this.playlists) return playlistsView(this.playlists, t);
-    // A playlist picked in the dialog: play it here, where the device (and its restrictions) is known.
-    const request = /** @type {{ uri?: string } | undefined} */ (shared(PLAY_KEY));
-    if (request !== this.playSeen) {
-      this.playSeen = request;
-      // control() redraws, which render() may not do itself: run it just after.
-      if (request?.uri && !checking()) cx.spawn(async cx => this.control("play-uri", cx, request.uri));
-    }
-    // Signed in/out, or a device picked in the popup: read the player now rather than at the next poll.
-    const nudge = String(shared(AUTH_KEY)) + "|" + String(shared(NUDGE_KEY));
-    if (this.nudged !== undefined && this.nudged !== nudge && this.mac && !checking()) cx.spawn(async cx => this.refresh(cx));
-    this.nudged = nudge;
     return panel(this, t);
   }
 }

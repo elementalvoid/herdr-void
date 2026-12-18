@@ -1,6 +1,6 @@
 // Spotify Web API: PKCE sign-in, tokens in the macOS Keychain, and one request helper.
 // Session state is module scope on purpose: every copy of the mod (panel, dialogs) shares one sign-in.
-import { appHome, exec, readTextFile, setShared } from "herdr";
+import { appHome, exec, readTextFile, run, setShared } from "herdr";
 // ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only bare built-in names.
 import { createHash, randomBytes } from "crypto";
 // ast-grep-ignore: enforce-node-protocol-js -- as above.
@@ -13,8 +13,6 @@ export const REDIRECT_URI = "http://127.0.0.1:43117/callback";
 export const configFile = () => appHome() + "/data/spotify-sidebar/config.json";
 // Bumped on sign-in/out so every copy re-renders; never holds a token.
 export const AUTH_KEY = "spotify-sidebar.auth";
-// Bumped by a popup that changed playback (a device picked) so the panel reads it now.
-export const NUDGE_KEY = "spotify-sidebar.nudge";
 const KEYCHAIN = "herdr-spotify-sidebar";
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -36,6 +34,12 @@ export class SpotifyError extends Error {
     this.kind = kind;
     this.status = status;
   }
+}
+
+// Signed in or out: settings dialogs re-read the account (AUTH_KEY), the sidebar re-reads the player.
+function authChanged() {
+  setShared(AUTH_KEY, Date.now());
+  run("spotify-sidebar.refresh");
 }
 
 /** @param {string} id */
@@ -112,7 +116,7 @@ async function token(form, id, oldRefresh) {
   try { body = JSON.parse(await r.text()); } catch { /* Reported below. */ }
   if (!r.ok || !body.access_token) {
     // invalid_grant: the refresh token was revoked or expired; only a new sign-in helps.
-    if (r.status === 400) { await forget(); setShared(AUTH_KEY, Date.now()); }
+    if (r.status === 400) { await forget(); authChanged(); }
     throw new SpotifyError("signin", "Sign in to Spotify again" + (body.error_description ? " (" + body.error_description + ")." : "."), r.status);
   }
   await saveSession({
@@ -179,12 +183,12 @@ export async function signIn(cx, { open, onUrl }) {
   if (error) throw new Error(error === "access_denied" ? "Spotify sign-in was declined." : "Spotify sign-in failed: " + error);
   await token({ grant_type: "authorization_code", code: query.get("code") ?? "", redirect_uri: REDIRECT_URI, code_verifier: verifier }, id);
   quotaExceeded = false;
-  setShared(AUTH_KEY, Date.now());
+  authChanged();
 }
 
 export async function signOut() {
   await forget();
-  setShared(AUTH_KEY, Date.now());
+  authChanged();
 }
 
 // ---- Requests -------------------------------------------------------------------------------
@@ -232,7 +236,7 @@ export async function api(cx, method, path, { query, body } = {}) {
     let error;
     try { error = JSON.parse(text).error; } catch { error = null; }
     if (r.status === 401 && !refreshed) { unauthorized = true; continue; }
-    if (r.status === 401) { await forget(); setShared(AUTH_KEY, Date.now()); throw new SpotifyError("signin", "Sign in to Spotify again.", 401); }
+    if (r.status === 401) { await forget(); authChanged(); throw new SpotifyError("signin", "Sign in to Spotify again.", 401); }
     if (r.status === 429 && (error?.reason === "QUOTA_EXCEEDED" || /quota/i.test(text))) {
       quotaExceeded = true;
       throw new SpotifyError("quota", "Spotify's request quota for this app is used up. Reload the mod later to try again.", 429);
