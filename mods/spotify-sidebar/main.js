@@ -35,6 +35,19 @@ async function downloadCover(url, file) {
     if (/^[a-f0-9]{40}\.jpg$/.test(name) && dir + "/" + name !== file) await fs.unlink(dir + "/" + name);
 }
 
+/**
+ * Runs one AppleScript command in the Spotify desktop app. The Web API can't control a restricted
+ * device (Sonos answers 403 "Restricted device"), but the desktop app controlling it can.
+ * @param {string} command e.g. "pause", "set sound volume to 40"
+ */
+async function desktop(command) {
+  const r = await exec("osascript", ["-e", 'if application "Spotify" is not running then return "closed"',
+    "-e", `tell application "Spotify" to ${command}`], { timeout: 30000 });
+  if (r.code !== 0) throw new Error(/-1743/.test(r.stderr) ? "Allow Herdr to control Spotify in Privacy & Security → Automation."
+    : r.stderr.trim() || "The Spotify app did not answer.");
+  if (r.stdout.trim() === "closed") throw new Error("Open the Spotify app: it's what controls this device.");
+}
+
 /** @param {unknown} e */
 const isKind = (e, /** @type {string} */ kind) => /** @type {{ kind?: string }} */ (e)?.kind === kind;
 
@@ -253,6 +266,9 @@ export default class SpotifySidebar extends View {
     if (command === "volume" && s.device && !s.device.supportsVolume) return;
     /** @type {(cx: Context) => Promise<unknown>} */
     let send;
+    /** @type {string | null} The same command for the desktop app, used while a restricted device plays. */
+    let script = null;
+    const restricted = Boolean(s.device?.restricted);
     let button = command;
     switch (command) {
       case "play":
@@ -260,21 +276,25 @@ export default class SpotifySidebar extends View {
         const body = command === "play-uri" ? { context_uri: String(value) } : undefined;
         button = command === "play" ? "toggle" : command;
         send = cx => this.play(cx, body);
+        script = body ? `play track "${body.context_uri.replace(/"/g, "")}"` : "play";
         this.optimistic({ playing: true });
         break;
       }
       case "pause":
         button = "toggle";
         send = cx => api(cx, "PUT", "/me/player/pause");
+        script = "pause";
         this.optimistic({ playing: false });
         break;
       case "next":
       case "previous":
         send = cx => api(cx, "POST", "/me/player/" + command);
+        script = command + " track";
         break;
       case "volume": {
         const level = Math.round(Number(value));
         send = cx => api(cx, "PUT", "/me/player/volume", { query: { volume_percent: String(level) } });
+        script = `set sound volume to ${level}`;
         this.player = { ...s, volume: level };
         this.volume.set_value(level);
         break;
@@ -282,18 +302,23 @@ export default class SpotifySidebar extends View {
       case "seek": {
         const seconds = Math.max(0, Number(value));
         send = cx => api(cx, "PUT", "/me/player/seek", { query: { position_ms: String(Math.round(seconds * 1000)) } });
+        script = `set player position to ${seconds.toFixed(1)}`;
         if (this.clock) this.clock = { ...this.clock, position: seconds, at: Date.now() };
         break;
       }
       case "shuffle": {
         const on = !s.shuffle;
         send = cx => api(cx, "PUT", "/me/player/shuffle", { query: { state: String(on) } });
+        script = `set shuffling to ${on}`;
         this.player = { ...s, shuffle: on };
         break;
       }
       case "repeat": {
-        const mode = nextRepeat(s.repeat);
+        // The desktop app's repeat is on/off only, so a restricted device skips "this track".
+        let mode = nextRepeat(s.repeat);
+        if (restricted && mode === "track") mode = "off";
         send = cx => api(cx, "PUT", "/me/player/repeat", { query: { state: mode } });
+        script = `set repeating to ${mode !== "off"}`;
         this.player = { ...s, repeat: mode };
         break;
       }
@@ -309,6 +334,10 @@ export default class SpotifySidebar extends View {
         send = cx => api(cx, "PUT", "/me/player", { body: { device_ids: [String(value)] } });
         break;
       default: return;
+    }
+    if (restricted && script) {
+      const command = script;
+      send = () => desktop(command);
     }
     this.revision++;
     // Slider releases and repeated volume keys replace an unsent level; every other press keeps its place.
