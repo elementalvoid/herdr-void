@@ -74,18 +74,16 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
     .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
 }
 
-// A toolbar button: just its icon, with its name sliding in while hovered.
+// A toolbar button: just its icon, with its name showing once hovered. Leaving it doesn't hide the
+// name: that would shift the next button out from under the pointer. Reaching another toolbar item
+// or leaving the toolbar does.
 /** @param {Mini} v @param {Theme} t @param {"playlists" | "search"} id @param {string} text @param {() => void} action */
 function toolButton(v, t, id, text, action) {
   const disabled = Boolean(v.player.signin);
   return button(t, id, text, action, { glyph: id === "playlists" ? "playlist" : "search", size: 22, disabled,
     // The name shows on hover, so no tooltip repeating it.
     text: v.toolHovered === id && !disabled ? text : undefined, tooltip: false })
-    .on_hover((hovered, cx) => {
-      if (hovered) v.toolHovered = id;
-      else if (v.toolHovered === id) v.toolHovered = null;
-      cx.notify();
-    });
+    .on_hover((hovered, cx) => { if (hovered && v.toolHovered !== id) { v.toolHovered = id; cx.notify(); } });
 }
 
 // Spotify's green marks shuffle/repeat as on, over the art whatever the theme.
@@ -212,10 +210,12 @@ export function panel(v, t) {
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
   root.child(art).child(info).child(volume(v, t)).child(upNext(v, t));
   // The toolbar: Playlists, Search, then where it plays.
-  return root.child(h_flex().h(22).flex_none().gap(4).items_center()
+  /** @param {boolean} hovered @param {Context} cx */
+  const settle = (hovered, cx) => { if (v.toolHovered && !hovered) { v.toolHovered = null; cx.notify(); } };
+  return root.child(h_flex().id("toolbar").h(22).flex_none().gap(4).items_center().on_hover(settle)
     .child(toolButton(v, t, "playlists", "Playlists", () => openPlaylists(s.context)))
     .child(toolButton(v, t, "search", "Search", () => openSearch()))
-    .child(device(v, t)));
+    .child(device(v, t).on_hover((hovered, cx) => { if (hovered && v.toolHovered) { v.toolHovered = null; cx.notify(); } })));
 }
 
 // The next three tracks. Always three rows tall, so the panel's height doesn't change.
