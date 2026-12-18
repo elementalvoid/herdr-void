@@ -76,9 +76,9 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
 
 // A toolbar button: just its icon. Its name shows in one label after the icons (see panel), so the
 // icons never move and moving between them can't slide one out from under the pointer.
-/** @param {Mini} v @param {Theme} t @param {"playlists" | "search"} id @param {string} text @param {() => void} action */
-function toolButton(v, t, id, text, action) {
-  return button(t, id, text, action, { glyph: id === "playlists" ? "playlist" : "search", size: 22,
+/** @param {Mini} v @param {Theme} t @param {"playlists" | "search" | "device"} id @param {string} glyph @param {string} text @param {() => void} action */
+function toolButton(v, t, id, glyph, text, action) {
+  return button(t, id, text, action, { glyph, size: 22,
     disabled: Boolean(v.player.signin), tooltip: false })
     .on_hover((hovered, cx) => { if (hovered && v.toolHovered !== id) { v.toolHovered = id; cx.notify(); } });
 }
@@ -147,17 +147,6 @@ export const UP_NEXT_HEIGHT = 14 + 1 + 3 * 21;
 const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent: "#ffffff", accent_foreground: "#000000" });
 
 /** @param {Mini} v @param {Theme} t */
-function device(v, t) {
-  const d = v.player.device;
-  const text = d ? deviceName(d) : (v.player.signin ? "Not signed in" : "No active device");
-  return h_flex().id("device").h(22).flex_1().min_w(0).px(6).gap(6).items_center().rounded(5).text_color(t.foreground).cursor_pointer()
-    .hover(h => h.bg(t.hover).text_color(t.foreground)).tooltip("Choose where Spotify plays")
-    .on_click(() => v.player.signin ? openSettings() : v.openDevices())
-    .child(icon(deviceIcon(d?.type ?? "Computer"), 13)).child(label(text, 12, t.foreground))
-    .child(label("⌄", 11, t.muted));
-}
-
-/** @param {Mini} v @param {Theme} t */
 export function panel(v, t) {
   const s = v.player, track = s.track;
   const title = track?.title || "Spotify";
@@ -206,16 +195,17 @@ export function panel(v, t) {
     // Always 14px, so the panel's height doesn't jump between tracks.
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
   root.child(art).child(info).child(volume(v, t)).child(upNext(v, t));
-  // The toolbar: the Playlists and Search icons, the hovered one's name, then where it plays.
+  // The toolbar: Playlists, Search and device icons, then the hovered one's name.
   /** @param {boolean} hovered @param {Context} cx */
   const leave = (hovered, cx) => { if (!hovered && v.toolHovered) { v.toolHovered = null; cx.notify(); } };
-  const names = { playlists: "Playlists", search: "Search" };
-  return root.child(h_flex().h(22).flex_none().gap(4).items_center()
+  const d = s.device;
+  const names = { playlists: "Playlists", search: "Search", device: d ? deviceName(d) : "No active device" };
+  return root.child(h_flex().h(22).flex_none().gap(6).items_center()
     .child(h_flex().id("tools").gap(2).items_center().on_hover(leave)
-      .child(toolButton(v, t, "playlists", names.playlists, () => openPlaylists(s.context)))
-      .child(toolButton(v, t, "search", names.search, () => openSearch())))
-    .when(Boolean(v.toolHovered), el => el.child(label(names[v.toolHovered], 12, t.foreground).flex_none()))
-    .child(device(v, t)));
+      .child(toolButton(v, t, "playlists", "playlist", names.playlists, () => openPlaylists(s.context)))
+      .child(toolButton(v, t, "search", "search", names.search, () => openSearch()))
+      .child(toolButton(v, t, "device", deviceIcon(d?.type ?? "Computer"), names.device, () => v.openDevices())))
+    .when(Boolean(v.toolHovered), el => el.child(label(names[v.toolHovered], 12, t.foreground))));
 }
 
 // The next three tracks. Always three rows tall, so the panel's height doesn't change.
