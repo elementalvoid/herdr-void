@@ -56,13 +56,14 @@ function marquee(v, id, text, size, color, { bold = false } = {}) {
 }
 
 /**
- * @typedef {{ glyph?: string, size?: number, primary?: boolean, disabled?: boolean, pressed?: boolean, text?: string }} ButtonOptions
+ * @typedef {{ glyph?: string, size?: number, primary?: boolean, disabled?: boolean, pressed?: boolean, text?: string, tooltip?: boolean }} ButtonOptions
  * @param {Theme} t @param {string} id @param {string} title @param {(cx: Context) => void} action @param {ButtonOptions} [opts]
  */
-function button(t, id, title, action, { glyph, size = 24, primary = false, disabled = false, pressed = false, text } = {}) {
+function button(t, id, title, action, { glyph, size = 24, primary = false, disabled = false, pressed = false, text, tooltip = true } = {}) {
   let el = h_flex().id(id).h(size).flex_none().items_center().justify_center().rounded(primary ? size / 2 : 5)
     .text_size(12).gap(6).text_color(primary ? t.accent_foreground : t.foreground)
-    .role("button").accessibility_label(title).tooltip(title);
+    .role("button").accessibility_label(title);
+  if (tooltip) el = el.tooltip(title);
   el = text ? el.px(8) : el.w(size);
   if (primary) el = el.bg(t.accent);
   else if (pressed) el = el.bg(t.hover);
@@ -71,6 +72,20 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
   if (disabled) return el.opacity(0.4);
   return el.cursor_pointer().hover(s => primary ? s.opacity(0.85) : s.bg(t.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
+}
+
+// A toolbar button: just its icon, with its name sliding in while hovered.
+/** @param {Mini} v @param {Theme} t @param {"playlists" | "search"} id @param {string} text @param {() => void} action */
+function toolButton(v, t, id, text, action) {
+  const disabled = Boolean(v.player.signin);
+  return button(t, id, text, action, { glyph: id === "playlists" ? "playlist" : "search", size: 22, disabled,
+    // The name shows on hover, so no tooltip repeating it.
+    text: v.toolHovered === id && !disabled ? text : undefined, tooltip: false })
+    .on_hover((hovered, cx) => {
+      if (hovered) v.toolHovered = id;
+      else if (v.toolHovered === id) v.toolHovered = null;
+      cx.notify();
+    });
 }
 
 // Spotify's green marks shuffle/repeat as on, over the art whatever the theme.
@@ -198,8 +213,8 @@ export function panel(v, t) {
   root.child(art).child(info).child(volume(v, t)).child(upNext(v, t));
   // The toolbar: Playlists, Search, then where it plays.
   return root.child(h_flex().h(22).flex_none().gap(4).items_center()
-    .child(button(t, "playlists", "Your playlists", () => openPlaylists(s.context), { glyph: "playlist", text: "Playlists", size: 22, disabled: Boolean(s.signin) }))
-    .child(button(t, "search", "Search Spotify", () => openSearch(), { glyph: "search", size: 22, disabled: Boolean(s.signin) }))
+    .child(toolButton(v, t, "playlists", "Playlists", () => openPlaylists(s.context)))
+    .child(toolButton(v, t, "search", "Search", () => openSearch()))
     .child(device(v, t)));
 }
 

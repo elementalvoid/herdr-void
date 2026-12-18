@@ -115,13 +115,12 @@ export function searchView(s, t) {
   for (const r of s.results) {
     if (r.kind !== section) {
       section = r.kind;
-      list.child(div().px(6).pt(8).pb(2).text_size(11).text_color(t.dim).child(HEADINGS[r.kind]));
+      list.child(h_flex().px(6).pt(8).pb(2).gap(6).items_center().text_size(11).text_color(t.dim)
+        .child(svg(`mods/spotify-sidebar/${ICONS[r.kind]}.svg`).size(12)).child(HEADINGS[r.kind]));
     }
     const queued = s.queued.has(r.uri);
     list.child(h_flex().id(`r-${r.uri}`).h(40).flex_none().px(6).gap(10).items_center().rounded(6).cursor_pointer()
       .hover(h => h.bg(t.hover)).on_click(() => play(r))
-      .child(h_flex().size(26).flex_none().rounded(4).bg(t.raised).text_color(t.muted).items_center().justify_center()
-        .child(svg(`mods/spotify-sidebar/${ICONS[r.kind]}.svg`).size(13)))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).text_color(t.foreground).child(r.name))
         .child(div().truncate().text_size(11).text_color(t.muted).child(r.detail)))

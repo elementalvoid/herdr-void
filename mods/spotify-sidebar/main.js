@@ -87,6 +87,8 @@ export default class SpotifySidebar extends View {
     this.coverRetry = 0;
     this.hovered = false;
     this.coverHovered = false;
+    /** @type {"playlists" | "search" | null} The toolbar button showing its name. */
+    this.toolHovered = null;
     /** @type {number} The panel's width in px at zoom 1; the art is a full-width square. */
     this.width = 0;
     /** @type {Map<string, import("./spotify").Marquee>} */
