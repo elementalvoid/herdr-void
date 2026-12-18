@@ -435,7 +435,8 @@ export default class SpotifySidebar extends View {
     const request = /** @type {{ uri?: string } | undefined} */ (shared(PLAY_KEY));
     if (request !== this.playSeen) {
       this.playSeen = request;
-      if (request?.uri && !checking()) this.control("play-uri", cx, request.uri);
+      // control() redraws, which render() may not do itself: run it just after.
+      if (request?.uri && !checking()) cx.spawn(async cx => this.control("play-uri", cx, request.uri));
     }
     // Signed in/out, or a device picked in the popup: read the player now rather than at the next poll.
     const nudge = String(shared(AUTH_KEY)) + "|" + String(shared(NUDGE_KEY));
