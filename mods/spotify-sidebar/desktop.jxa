@@ -27,12 +27,13 @@ function run(argv) {
     case "repeat": app.repeating = value === "true"; break;
     default: throw new Error("Unknown command: " + command);
   }
-  // play track brings Spotify's window forward, sometimes a moment later. If something else was in
-  // front, give it the front back (Spotify's window stays where it was, behind).
-  if (command === "play-uri" && !spotify.active && !front.isEqual(spotify)) {
-    for (let i = 0; i < 20; i++) {
+  // play track puts Spotify's window on top without activating it (the front app stays front, so
+  // handing the front back does nothing). Unless Spotify was the app in use, hide it like ⌘H, and
+  // again if it reappears within 3s. The Dock icon brings it back.
+  if (command === "play-uri" && !front.isEqual(spotify)) {
+    for (let i = 0; i < 30; i++) {
       delay(0.1);
-      if (spotify.active) { front.activateWithOptions(0); break; }
+      if (!spotify.hidden && !spotify.active) spotify.hide;
     }
   }
   return "ok";
