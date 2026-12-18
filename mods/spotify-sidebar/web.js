@@ -1,7 +1,9 @@
 // Spotify Web API: PKCE sign-in, tokens in the macOS Keychain, and one request helper.
 // Session state is module scope on purpose: every copy of the mod (panel, dialogs) shares one sign-in.
 import { appHome, exec, readTextFile, setShared } from "herdr";
+// ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only bare built-in names.
 import { createHash, randomBytes } from "crypto";
+// ast-grep-ignore: enforce-node-protocol-js -- as above.
 import { Buffer } from "buffer";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -11,6 +13,8 @@ export const REDIRECT_URI = "http://127.0.0.1:43117/callback";
 export const configFile = () => appHome() + "/data/spotify-sidebar/config.json";
 // Bumped on sign-in/out so every copy re-renders; never holds a token.
 export const AUTH_KEY = "spotify-sidebar.auth";
+// Bumped by a popup that changed playback (a device picked) so the panel reads it now.
+export const NUDGE_KEY = "spotify-sidebar.nudge";
 const KEYCHAIN = "herdr-spotify-sidebar";
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -220,7 +224,10 @@ export async function api(cx, method, path, { query, body } = {}) {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const text = await r.text();
-    if (r.ok) return text ? JSON.parse(text) : null;
+    if (r.ok) {
+      // Some player commands answer 200 with a non-JSON body; nothing in it is needed.
+      try { return text ? JSON.parse(text) : null; } catch { return null; }
+    }
     let error;
     try { error = JSON.parse(text).error; } catch { error = null; }
     if (r.status === 401 && !refreshed) { unauthorized = true; continue; }

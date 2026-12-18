@@ -1,0 +1,68 @@
+// The device picker: the same mod opened as a popup with props { view: "devices" }.
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { closeOverlay, props, setShared } from "herdr";
+import { NUDGE_KEY, api } from "./web.js";
+
+/** @typedef {import("gpui-kit").Context} Context */
+/** @typedef {Record<string, import("gpui-kit").Color>} Theme */
+/** @typedef {{ id: string, name: string, type: string, is_active: boolean, is_restricted: boolean, volume_percent: number | null }} ApiDevice */
+
+/** @param {unknown} e */
+const message = e => String(e instanceof Error ? e.message : e);
+
+/** @param {Context} cx */
+export function devicesState(cx) {
+  const s = {
+    /** @type {ApiDevice[] | null} null while loading. */
+    list: null,
+    error: "",
+    /** @type {string | null} The device being switched to. */
+    moving: null,
+  };
+  cx.spawn(async cx => {
+    try { s.list = (await api(cx, "GET", "/me/player/devices"))?.devices ?? []; }
+    catch (e) { s.error = message(e); s.list = []; }
+    cx.notify();
+  });
+  return s;
+}
+
+/** @param {ReturnType<typeof devicesState>} s @param {ApiDevice} d @param {Context} cx */
+function pick(s, d, cx) {
+  if (d.is_active) { closeOverlay(props().overlay); return; }
+  if (s.moving || d.is_restricted) return;
+  s.moving = d.id;
+  s.error = "";
+  cx.notify();
+  cx.spawn(async cx => {
+    try {
+      // Without `play`, the new device keeps the current play/pause state.
+      await api(cx, "PUT", "/me/player", { body: { device_ids: [d.id] } });
+      setShared(NUDGE_KEY, Date.now());
+      closeOverlay(props().overlay);
+    } catch (e) { s.error = message(e); }
+    finally { s.moving = null; cx.notify(); }
+  });
+}
+
+/** @param {ReturnType<typeof devicesState>} s @param {Theme} t @param {Context} _cx */
+export function devicesView(s, t, _cx) {
+  const root = v_flex().id("spotify-devices").size_full().min_h(0).p(6).gap(2).bg(t.popover).text_color(t.foreground)
+    .child(div().px(8).py(4).text_size(11).text_color(t.muted).child("Play on"));
+  if (s.list === null) return root.child(div().px(8).text_size(12).text_color(t.muted).child("Looking for devices…"));
+  const list = v_flex().id("devices").flex_1().min_h(0).overflow_y_scrollbar();
+  for (const d of s.list) {
+    list.child(h_flex().id(`device-${d.id}`).h(32).flex_none().px(8).gap(10).items_center().rounded(6)
+      .when(!d.is_restricted, el => el.cursor_pointer().hover(h => h.bg(t.hover)).on_click((_e, cx) => pick(s, d, cx)))
+      .when(d.is_restricted, el => el.opacity(0.4).tooltip("This device can't be controlled from here."))
+      .child(svg("mods/spotify-sidebar/device.svg").size(14).flex_none().text_color(d.is_active ? t.accent : t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(d.is_active ? t.accent : t.foreground).child(d.name))
+      .child(div().text_size(11).text_color(t.dim).child(s.moving === d.id ? "…" : d.type)));
+  }
+  if (!s.list.length && !s.error) list.child(div().px(8).text_size(12).text_color(t.muted)
+    .child("No devices online. Open Spotify on a phone, speaker or computer."));
+  root.child(list);
+  if (s.error) root.child(div().px(8).py(4).text_size(12).text_color(t.blocked).child(s.error));
+  return root;
+}

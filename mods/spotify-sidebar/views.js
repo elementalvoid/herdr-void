@@ -16,8 +16,6 @@ import { openSettings } from "./settings.js";
 const icon = (name, size) => svg("mods/spotify-sidebar/" + name + ".svg").size(size).flex_none();
 /** @param {string} text @param {number} size @param {Color} color */
 const label = (text, size, color) => div().min_w(0).truncate().text_size(size).text_color(color).child(text);
-/** @param {Player} s */
-const canLike = s => Boolean(s.track?.id?.startsWith("spotify:track:"));
 // A key as Herdr's own labels write it ("ctrl-cmd-p": "⌃⌘P"). `mac` is the view's: the local OS.
 /** @param {string} command @param {ReturnType<typeof keys>} bindings @param {boolean} mac */
 function globalChord(command, bindings, mac) {
@@ -70,32 +68,37 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
     .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
 }
 
+// Spotify's green marks shuffle/repeat as on, over the art whatever the theme.
+const ON = "#1ed760";
+
 /** @param {Mini} v @param {Theme} t */
 function controls(v, t) {
   const s = v.player;
-  const group = h_flex().items_center().gap(10).flex_none();
-  /** @type {[string, string, string, boolean][]} */
-  const items = [
-    ["previous", "previous", "Previous track", !s.running],
-    ["toggle", s.playing ? "pause" : "play", s.playing ? "Pause" : "Play", false],
-    ["next", "next", "Next track", !s.running],
-  ];
   const bindings = keys();
-  /** @param {string} cmd @param {string} glyph @param {string} tip @param {boolean} disabled @param {number} size */
-  const control = (cmd, glyph, tip, disabled, size) => {
+  const off = !v.mac || !s.running;
+  /** @param {string} cmd @param {string} glyph @param {string} tip @param {{ size?: number, disabled?: boolean, on?: boolean }} [opts] */
+  const control = (cmd, glyph, tip, { size = 36, disabled = off, on = false } = {}) => {
     const key = globalChord(cmd, bindings, v.mac);
-    // A click belongs to the glyph that was drawn. A delayed/duplicate Pause
-    // callback must still send Pause even if the underlying model now says paused.
+    // A click belongs to the glyph that was drawn, even if a poll changed the model since.
     let action = cmd;
-    if (cmd === "toggle" && s.running && s.track) action = s.playing ? "pause" : "play";
-    return button(t, cmd, key ? tip + " (" + key + ")" : tip,
-      cx => v.control(action, cx, cmd === "like" ? s.track.id : undefined), {
-      glyph, disabled: !v.mac || disabled, pressed: v.pressed === cmd || v.desktopAction === cmd,
-      size, primary: cmd === "toggle",
+    if (cmd === "toggle") action = s.running && s.playing ? "pause" : "play";
+    return button(on ? { ...t, foreground: ON } : t, cmd, key ? `${tip} (${key})` : tip, cx => v.control(action, cx), {
+      glyph, disabled, pressed: v.pressed === cmd, size, primary: cmd === "toggle",
     });
   };
-  for (const [cmd, glyph, tip, disabled] of items) group.child(control(cmd, glyph, tip, disabled, cmd === "toggle" ? 46 : 36));
-  return { group, like: control("like", "like", "Like / Unlike", !canLike(s), 30) };
+  const group = h_flex().items_center().gap(10).flex_none()
+    .child(control("previous", "previous", "Previous track"))
+    .child(control("toggle", s.playing ? "pause" : "play", s.playing ? "Pause" : "Play", { size: 46, disabled: !v.mac }))
+    .child(control("next", "next", "Next track"));
+  const liked = s.track ? v.liked.get(s.track.id) : null;
+  const repeat = { off: "Repeat: off", context: "Repeat: playlist or album", track: "Repeat: this track" }[s.repeat ?? "off"];
+  return {
+    group,
+    like: control("like", liked ? "like-filled" : "like", liked ? "Remove from Liked Songs" : "Save to Liked Songs",
+      { size: 30, disabled: off || liked == null, on: Boolean(liked) }),
+    shuffle: control("shuffle", "shuffle", s.shuffle ? "Shuffle: on" : "Shuffle: off", { size: 30, on: s.shuffle }),
+    repeat: control("repeat", s.repeat === "track" ? "repeat-one" : "repeat", repeat, { size: 30, on: s.repeat !== "off" && s.repeat != null }),
+  };
 }
 
 // Spotify closed: an inert, dimmed track keeps the row (and the panel's spacing) in place.
@@ -158,38 +161,61 @@ function clock(seconds) {
 const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent: "#ffffff", accent_foreground: "#000000" });
 
 /** @param {Mini} v @param {Theme} t */
+function device(v, t) {
+  const d = v.player.device;
+  const text = d?.name ?? (v.player.signin ? "Not signed in" : "No active device");
+  return h_flex().id("device").h(20).flex_none().gap(6).items_center().text_color(t.muted).cursor_pointer()
+    .hover(h => h.text_color(t.foreground)).tooltip("Choose where Spotify plays")
+    .on_click((_e, cx) => v.player.signin ? openSettings() : v.openDevices())
+    .child(icon("device", 13)).child(label(text, 12, t.muted)).child(label("⌄", 11, t.dim));
+}
+
+/** @param {Mini} v @param {Theme} t */
 export function panel(v, t) {
   const s = v.player, track = s.track;
-  const title = track?.title || "Spotify Sidebar";
+  const title = track?.title || "Spotify";
   const subtitle = track?.artist || s.error || (s.running === false ? "Press play to resume" : "");
   // No track: the status (error, "Press play to resume") stands alone.
   const line = track ? [title, subtitle].filter(Boolean).join(" — ") : subtitle || title;
   const root = v_flex().id("spotify-panel").size_full().min_h(0).px(10).pt(10).gap(8).bg(t.chrome).text_color(t.foreground)
     .on_size_change((size, cx) => v.resized(size, cx))
     .on_hover((hovered, cx) => { v.hovered = hovered; cx.notify(); });
-  // Full-width square art; clicking it opens Spotify. Controls show over it on hover.
+  // Full-width square art; clicking it opens Spotify (or settings, signed out). Controls show over it on hover.
   const sleeve = v.cover ? image(v.cover) : image("mods/spotify-sidebar/record.svg");
-  const showControls = v.coverHovered || v.pressed != null || v.desktopAction != null;
-  const { group, like } = controls(v, overArt(t));
+  const showControls = v.coverHovered || v.pressed != null;
+  const c = controls(v, overArt(t));
   const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()
-    .cursor_pointer().tooltip(track?.album || "Open Spotify")
+    .cursor_pointer().tooltip(s.signin ? "Sign in to Spotify" : track?.album || "Open Spotify")
     .on_hover((hovered, cx) => { v.coverHovered = hovered; cx.notify(); })
-    .on_click((_e, cx) => v.openUri(null, cx))
+    .on_click((_e, cx) => s.signin ? openSettings() : v.openUri(null, cx))
     .child(sleeve.size_full())
-    .when(showControls, el => el.child(h_flex().absolute().top(0).left(0).size_full().bg("#0000008c")
-      .items_center().justify_center().child(group)
-      .child(div().absolute().top(6).right(6).child(like))));
+    .when(showControls && !s.signin, el => el.child(h_flex().absolute().top(0).left(0).size_full().bg("#0000008c")
+      .items_center().justify_center().child(c.group)
+      .child(div().absolute().top(6).right(6).child(c.like))
+      .child(div().absolute().bottom(6).left(6).child(c.shuffle))
+      .child(div().absolute().bottom(6).right(6).child(c.repeat))));
   // No track: a dimmed empty bar keeps the panel's height stable.
   const timed = track?.duration > 0;
   const position = timed ? v.position() : 0;
   const fraction = timed ? Math.max(0, position / track.duration) : 0;
-  const info = h_flex().h(30).flex_none().gap(10).items_end()
-    .child(v_flex().flex_1().min_w(0).gap(6)
-      .child(track ? marquee(v, "player-line", line, 12, t.foreground, { bold: true }) : label(line, 12, t.muted))
-      .child(div().w_full().h(3).rounded(2).bg(t.border).when(!timed, el => el.opacity(0.4))
-        .child(div().w(`${fraction * 100}%`).h_full().rounded(2).bg(t.accent))))
-    .child(div().flex_none().text_size(11).text_color(t.muted).child(timed ? clock(position) : ""));
-  root.child(art).child(info).child(volume(v, t));
+  // A 12px hit area around the 3px bar; a click seeks to that point.
+  const bar = div().id("seek").w_full().h(12).flex().items_center().when(timed && s.running, el => el.cursor_pointer()
+    .on_mouse_down("left", (e, cx) => {
+      if (!e.local_position || !e.bounds?.width) return;
+      v.control("seek", cx, Math.min(1, Math.max(0, e.local_position.x / e.bounds.width)) * track.duration);
+    }))
+    .child(div().w_full().h(3).rounded(2).bg(t.border).when(!timed, el => el.opacity(0.4))
+      .child(div().w(`${fraction * 100}%`).h_full().rounded(2).bg(t.accent)));
+  const context = v.contextName();
+  const info = v_flex().flex_none().gap(1)
+    .child(h_flex().gap(10).items_end()
+      .child(v_flex().flex_1().min_w(0).gap(3)
+        .child(track ? marquee(v, "player-line", line, 12, t.foreground, { bold: true }) : label(line, 12, t.muted))
+        .child(bar))
+      .child(div().flex_none().pb(1).text_size(11).text_color(t.muted).child(timed ? clock(position) : "")))
+    // Always 14px, so the panel's height doesn't jump between tracks.
+    .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
+  root.child(art).child(info).child(volume(v, t)).child(device(v, t));
   return root
     .child(v_flex().flex_1().min_h(0).gap(6).when(!v.pinsOpen, el => el.justify_center())
       .child(h_flex().h(22).flex_none().items_center().justify_between()

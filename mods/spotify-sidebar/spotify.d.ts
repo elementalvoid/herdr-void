@@ -1,7 +1,8 @@
 // Shapes shared by main.js and views.js, referenced from JSDoc as import("./spotify").X.
 
-/** What macos.jxa `state` reports about the current track. */
+/** The playing item, from GET /me/player. */
 export interface Track {
+  /** Spotify URI: spotify:track:… or spotify:episode:… */
   id: string;
   title: string;
   artist: string;
@@ -13,32 +14,41 @@ export interface Track {
   position?: number;
 }
 
-/** The player as the panel draws it: a `state` reply, or an error in its place. */
+/** The device playback is on. */
+export interface Device {
+  id: string;
+  name: string;
+  /** Computer, Smartphone, Speaker, … */
+  type: string;
+  supportsVolume: boolean;
+}
+
+/** The player as the panel draws it: a GET /me/player answer, or an error in its place. */
 export interface Player {
+  /** A device is active. */
   running?: boolean;
   playing?: boolean;
-  paused?: boolean;
   volume?: number;
+  device?: Device;
+  shuffle?: boolean;
+  repeat?: "off" | "context" | "track";
+  /** The playlist/album/… URI playback started from. */
+  context?: string;
   track?: Track | null;
-  /** Date.now() when the helper read the state. */
+  /** Date.now() when the state was read. */
   observed?: number;
   error?: string;
+  /** The error means signing in (again) is needed. */
+  signin?: boolean;
 }
 
-/** A Play/Pause press the panel shows before Spotify confirms it. */
-export interface PlayIntent {
-  playing: boolean;
-  track?: string;
-  retried?: boolean;
-}
-
-/** One helper command waiting in the send queue. */
+/** One Web API command waiting in the send queue. */
 export interface Request {
+  /** Volume requests replace an unsent one. */
   command: string;
   /** The control drawn as pressed while it sends. */
   button: string;
-  args: string[];
-  intent: PlayIntent | null;
+  send: (cx: import("gpui-kit").Context) => Promise<unknown>;
 }
 
 /** A pinned playlist, as saved in data/spotify-sidebar/playlists.json. */
