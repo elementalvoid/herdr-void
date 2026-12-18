@@ -112,6 +112,9 @@ function startSignIn(s, cx, open) {
         if (!open) copyLink(s, cx);
         cx.notify();
       } });
+      // The render guard skips a waiting dialog, so read the new account here.
+      s.seen = shared(AUTH_KEY);
+      readAccount(s, cx);
     } catch (e) {
       s.error = message(e);
       s.account = "out";
