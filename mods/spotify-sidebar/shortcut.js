@@ -1,7 +1,5 @@
 // A key binding as Herdr's menus show it ("cmd-shift-n" -> "⇧⌘N" on macOS, "Ctrl ⇧ N" elsewhere).
-// Copied from Herdr's sheet-side menus.js (version 0.1.19, Apache-2.0). The same file is in
-// spaces-sidebar, mark-agents-unread, file-editor, file-explorer and spotify-sidebar: keep the copies the
-// same (docs/check-shared.py).
+// Copied from Herdr's sheet-side menus.js (version 0.1.19, Apache-2.0).
 
 /** @param {string | undefined} keys @param {boolean} mac */
 export function formatShortcut(keys, mac) {
