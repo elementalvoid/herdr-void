@@ -21,6 +21,8 @@ const API = "https://api.spotify.com/v1";
 const SCOPES = [
   "user-read-playback-state", "user-modify-playback-state", "user-library-read", "user-library-modify",
   "playlist-read-private", "playlist-read-collaborative", "user-read-recently-played",
+  // Experiment: do the SDK scopes let the Web API control a restricted device (Sonos)? Docs say no endpoint uses them.
+  "app-remote-control", "streaming",
 ];
 
 /** @type {Session | null | undefined} undefined: not read from the Keychain yet. */
