@@ -6,6 +6,7 @@ import { scrollDistance } from "./display.js";
 import { formatShortcut } from "./shortcut.js";
 import { openSettings } from "./settings.js";
 import { openPlaylists } from "./playlists.js";
+import { openSearch } from "./search.js";
 import { deviceIcon, deviceName } from "./devices.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -195,9 +196,10 @@ export function panel(v, t) {
     // Always 14px, so the panel's height doesn't jump between tracks.
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
   root.child(art).child(info).child(volume(v, t)).child(upNext(v, t));
-  // The toolbar: Playlists, then where it plays.
+  // The toolbar: Playlists, Search, then where it plays.
   return root.child(h_flex().h(22).flex_none().gap(4).items_center()
     .child(button(t, "playlists", "Your playlists", () => openPlaylists(s.context), { glyph: "playlist", text: "Playlists", size: 22, disabled: Boolean(s.signin) }))
+    .child(button(t, "search", "Search Spotify", () => openSearch(), { glyph: "search", size: 22, disabled: Boolean(s.signin) }))
     .child(device(v, t)));
 }
 

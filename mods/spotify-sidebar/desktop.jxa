@@ -1,10 +1,10 @@
 // Sends one command to the Spotify desktop app, which passes it on to the device it controls.
 // Used only while a restricted device (Sonos) plays: the Web API refuses those.
-// osascript -l JavaScript desktop.jxa <command> [value]  →  prints "ok" or "closed"
+// osascript -l JavaScript desktop.jxa <command> [value] [track]  →  prints "ok" or "closed"
 ObjC.import("AppKit");
 
 function run(argv) {
-  const [command, value] = argv;
+  const [command, value, track] = argv;
   const running = $.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.spotify.client");
   // count is a bridged object (always truthy): compare it as a number.
   if (!Number(running.count)) return "closed";
@@ -18,8 +18,10 @@ function run(argv) {
     case "next": app.nextTrack(); break;
     case "previous": app.previousTrack(); break;
     case "play-uri":
-      if (!/^spotify:[a-z]+:[A-Za-z0-9]+$/.test(value)) throw new Error("Unknown Spotify URI.");
-      app.playTrack(value);
+      if (![value, track ?? value].every(u => /^spotify:[a-z]+:[A-Za-z0-9]+$/.test(u))) throw new Error("Unknown Spotify URI.");
+      // A track starts within its album or playlist, so playback continues from there.
+      if (track) app.playTrack(track, { inContext: value });
+      else app.playTrack(value);
       break;
     case "volume": app.soundVolume = Math.max(0, Math.min(100, Math.round(Number(value)))); break;
     case "seek": app.playerPosition = Math.max(0, Number(value)); break;

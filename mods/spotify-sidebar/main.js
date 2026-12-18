@@ -9,6 +9,7 @@ import { UP_NEXT_HEIGHT, panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
 import { devicesState, devicesView, loadComputerNames } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
+import { openSearch, searchState, searchView } from "./search.js";
 import { api } from "./web.js";
 import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
 
@@ -36,11 +37,11 @@ async function downloadCover(url, file) {
  * Runs one command in the Spotify desktop app (desktop.jxa). The Web API can't control a restricted
  * device (Sonos answers 403 "Restricted device"), but the desktop app controlling it can.
  * @param {string} command play, pause, next, previous, play-uri, volume, seek, shuffle or repeat
- * @param {string | number | boolean} [value]
+ * @param {string | number | boolean} [value] @param {string} [track] With play-uri: the track to start the context at.
  */
-async function desktop(command, value) {
+async function desktop(command, value, track) {
   const r = await exec("osascript", ["-l", "JavaScript", appHome() + "/mods/" + MOD + "/desktop.jxa", command,
-    ...(value === undefined ? [] : [String(value)])], { timeout: 30000 });
+    ...(value === undefined ? [] : [String(value)]), ...(track ? [track] : [])], { timeout: 30000 });
   if (r.code !== 0) throw new Error(/-1743/.test(r.stderr) ? "Allow Herdr to control Spotify in Privacy & Security → Automation."
     : r.stderr.trim() || "The Spotify app did not answer.");
   if (r.stdout.trim() === "closed") throw new Error("Open the Spotify app: it's what controls this device.");
@@ -57,6 +58,7 @@ export default class SpotifySidebar extends View {
     if (view === "settings") { this.settings = settingsState(cx); return; }
     if (view === "devices") { this.devices = devicesState(cx); return; }
     if (view === "playlists") { this.playlists = playlistsState(cx); return; }
+    if (view === "search") { this.search = searchState(cx); return; }
     // block: the layout block id the docked player resizes to fit.
     /** @type {string | undefined} */
     this.dock = (/** @type {{ block?: string } | null} */ (props()) ?? {}).block;
@@ -103,11 +105,14 @@ export default class SpotifySidebar extends View {
         const command = await nextCommand();
         if (command === "settings") openSettings();
         else if (command === "playlists") openPlaylists(this.player.context);
+        else if (command === "search") openSearch();
         // From the Playlists dialog: the playlist it left in PLAY_KEY.
         else if (command === "play-picked") {
-          const uri = /** @type {{ uri?: string } | undefined} */ (shared(PLAY_KEY))?.uri;
-          if (uri) this.control("play-uri", cx, uri);
+          const picked = /** @type {{ uri?: string, track?: string } | undefined} */ (shared(PLAY_KEY));
+          if (picked?.uri) this.control("play-uri", cx, picked.uri, picked.track);
         }
+        // A track added to the queue in the Search dialog: read Up next again.
+        else if (command === "queue-changed") { this.queueFor = null; await this.refresh(cx); }
         // Sign-in changed or a device was picked: read the player now rather than at the next poll.
         else if (command === "refresh") await this.refresh(cx);
         else if (transportKeys.includes(command)) this.control(command, cx);
@@ -263,9 +268,10 @@ export default class SpotifySidebar extends View {
 
   /**
    * Queues a Web API command. `value`: the volume level, seek seconds, playlist URI or device id.
-   * @param {string} command @param {Context} cx @param {string | number} [value]
+   * `track`, with play-uri: start the context (album, playlist) at this track.
+   * @param {string} command @param {Context} cx @param {string | number} [value] @param {string} [track]
    */
-  control(command, cx, value) {
+  control(command, cx, value, track) {
     if (!this.mac) return;
     const s = this.player;
     if (s.signin) { openSettings(); return; }
@@ -281,17 +287,18 @@ export default class SpotifySidebar extends View {
     if (command === "volume" && s.device && !s.device.supportsVolume) return;
     /** @type {(cx: Context) => Promise<unknown>} */
     let send;
-    /** @type {[string, (string | number | boolean)?] | null} The same command for the desktop app, used while a restricted device plays. */
+    /** @type {[string, (string | number | boolean)?, string?] | null} The same command for the desktop app, used while a restricted device plays. */
     let script = null;
     const restricted = Boolean(s.device?.restricted);
     let button = command;
     switch (command) {
       case "play":
       case "play-uri": {
-        const body = command === "play-uri" ? { context_uri: String(value) } : undefined;
+        /** @type {{ context_uri: string, offset?: { uri: string } } | undefined} */
+        const body = command === "play-uri" ? { context_uri: String(value), ...(track ? { offset: { uri: track } } : {}) } : undefined;
         button = command === "play" ? "toggle" : command;
         send = cx => this.play(cx, body);
-        script = body ? ["play-uri", body.context_uri] : ["play"];
+        script = body ? ["play-uri", body.context_uri, track] : ["play"];
         this.optimistic({ playing: true });
         break;
       }
@@ -359,8 +366,8 @@ export default class SpotifySidebar extends View {
       default: return;
     }
     if (restricted && script) {
-      const [op, arg] = script;
-      send = () => desktop(op, arg);
+      const [op, arg, arg2] = script;
+      send = () => desktop(op, arg, arg2);
     }
     this.revision++;
     // Slider releases and repeated volume keys replace an unsent level; every other press keeps its place.
@@ -380,7 +387,7 @@ export default class SpotifySidebar extends View {
   /**
    * Plays (or starts `body.context_uri`). With no active device, starts on one: the desktop app
    * here is launched hidden when no device is online at all.
-   * @param {Context} cx @param {{ context_uri: string } | undefined} body
+   * @param {Context} cx @param {{ context_uri: string, offset?: { uri: string } } | undefined} body
    */
   async play(cx, body) {
     try { return await api(cx, "PUT", "/me/player/play", body ? { body } : {}); }
@@ -468,6 +475,7 @@ export default class SpotifySidebar extends View {
     if (this.settings) return settingsView(this.settings, t, cx);
     if (this.devices) return devicesView(this.devices, t, cx);
     if (this.playlists) return playlistsView(this.playlists, t);
+    if (this.search) return searchView(this.search, t);
     return panel(this, t);
   }
 }

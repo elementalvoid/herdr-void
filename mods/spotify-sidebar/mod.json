@@ -11,6 +11,11 @@
       "title": "Spotify playlists",
       "command": "spotify-sidebar.playlists",
       "words": "spotify playlist play"
+    },
+    {
+      "title": "Spotify search",
+      "command": "spotify-sidebar.search",
+      "words": "spotify find song album"
     }
   ]
 }
