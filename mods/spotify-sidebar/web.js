@@ -194,6 +194,7 @@ function failure(status, error) {
   const reason = error?.reason, text = error?.message;
   if (status === 403) {
     if (reason === "PREMIUM_REQUIRED") return new SpotifyError("forbidden", "Controlling playback needs Spotify Premium.", status);
+    if (/restrict/i.test(text ?? "")) return new SpotifyError("forbidden", "Spotify doesn't let apps control this device. Use the Spotify app.", status);
     return new SpotifyError("forbidden", "Spotify refused (403). Check that your account is on the app's User Management list, " +
       "the app owner has Premium, and you signed in after the latest update (new permissions).", status);
   }

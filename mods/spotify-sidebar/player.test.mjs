@@ -23,6 +23,8 @@ const ep = toPlayer({ is_playing: false, device: null,
 assert.equal(ep.track.artist, "Pod");
 assert.equal(ep.track.art, "cover");
 assert.equal(ep.device, undefined);
+assert.equal(p.device.restricted, false);
+assert.equal(toPlayer({ device: { id: null, name: "Office", type: "Speaker", is_restricted: true } }).device.restricted, true);
 assert.equal(toPlayer({ item: null }).track, null);
 
 assert.equal(nextRepeat("off"), "context");

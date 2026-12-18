@@ -25,7 +25,7 @@ export function toPlayer(json) {
     running: true,
     playing: Boolean(json.is_playing),
     volume: d?.volume_percent ?? undefined,
-    device: d ? { id: d.id, name: d.name, type: d.type, supportsVolume: d.supports_volume !== false } : undefined,
+    device: d ? { id: d.id, name: d.name, type: d.type, supportsVolume: d.supports_volume !== false, restricted: Boolean(d.is_restricted) } : undefined,
     shuffle: Boolean(json.shuffle_state),
     repeat: json.repeat_state ?? "off",
     context: json.context?.uri ?? undefined,

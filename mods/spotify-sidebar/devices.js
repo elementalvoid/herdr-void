@@ -31,6 +31,13 @@ export const isThisComputer = d => d.type === "Computer" && Boolean(computerName
 /** @param {{ name: string, type: string }} d */
 export const deviceName = d => isThisComputer(d) ? "This computer" : d.name;
 
+/** The icon for a device type. @param {string} type */
+export function deviceIcon(type) {
+  if (type === "Computer") return "computer";
+  if (type === "Smartphone" || type === "Tablet") return "phone";
+  return "speaker";
+}
+
 /** @param {Context} cx */
 export function devicesState(cx) {
   const s = {
@@ -42,7 +49,13 @@ export function devicesState(cx) {
   };
   cx.spawn(async cx => {
     await loadComputerNames();
-    try { s.list = (await api(cx, "GET", "/me/player/devices"))?.devices ?? []; }
+    try {
+      s.list = (await api(cx, "GET", "/me/player/devices"))?.devices ?? [];
+      // A restricted device playing now (a Sonos picked in the Spotify app) is missing from the list; show it anyway.
+      const now = props()?.current;
+      if (now?.restricted && !s.list.some(d => d.is_active))
+        s.list.unshift({ id: "", name: now.name, type: now.type, is_active: true, is_restricted: true, volume_percent: null });
+    }
     catch (e) { s.error = message(e); s.list = []; }
     cx.notify();
   });
@@ -76,8 +89,8 @@ export function devicesView(s, t, _cx) {
   for (const d of s.list) {
     list.child(h_flex().id(`device-${d.id}`).h(32).flex_none().px(8).gap(10).items_center().rounded(6)
       .when(!d.is_restricted, el => el.cursor_pointer().hover(h => h.bg(t.hover)).on_click((_e, cx) => pick(s, d, cx)))
-      .when(d.is_restricted, el => el.opacity(0.4).tooltip("This device can't be controlled from here."))
-      .child(svg("mods/spotify-sidebar/device.svg").size(14).flex_none().text_color(d.is_active ? t.accent : t.muted))
+      .when(d.is_restricted, el => el.opacity(0.5).tooltip("Spotify doesn't let apps control this device. Use the Spotify app."))
+      .child(svg(`mods/spotify-sidebar/${deviceIcon(d.type)}.svg`).size(14).flex_none().text_color(d.is_active ? t.accent : t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(d.is_active ? t.accent : t.foreground).child(deviceName(d)))
       .child(div().text_size(11).text_color(t.dim).child(s.moving === d.id ? "…" : d.type)));
   }

@@ -21,6 +21,8 @@ export interface Device {
   /** Computer, Smartphone, Speaker, … */
   type: string;
   supportsVolume: boolean;
+  /** Spotify won't take commands for it from apps (Sonos and some speakers); its id is then null. */
+  restricted: boolean;
 }
 
 /** The player as the panel draws it: a GET /me/player answer, or an error in its place. */

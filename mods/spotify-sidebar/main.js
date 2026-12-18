@@ -241,6 +241,8 @@ export default class SpotifySidebar extends View {
     if (!this.mac) return;
     const s = this.player;
     if (s.signin) { openSettings(); return; }
+    // Spotify rejects every app command for a restricted device (a Sonos picked in the Spotify app).
+    if (s.device?.restricted && command !== "device") return;
     if (command === "louder" || command === "quieter") {
       // Snap to even levels, so every press moves exactly 2% even from an odd level.
       const base = 2 * Math.round((s.volume ?? 0) / 2);
@@ -375,7 +377,7 @@ export default class SpotifySidebar extends View {
 
   /** Opens the device picker under the pointer. */
   openDevices() {
-    openOverlay({ mod: MOD, kind: "popup", props: { view: "devices" }, width: 260, height: 240 });
+    openOverlay({ mod: MOD, kind: "popup", props: { view: "devices", current: this.player.device ?? null }, width: 260, height: 240 });
   }
 
   /** @param {string | null} uri @param {Context} cx */
