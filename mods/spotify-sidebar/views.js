@@ -5,6 +5,7 @@ import { keys, settings } from "herdr";
 import { scrollDistance } from "./display.js";
 import { formatShortcut } from "./shortcut.js";
 import { openSettings } from "./settings.js";
+import { deviceName } from "./devices.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("gpui-kit").Color} Color */
@@ -12,6 +13,8 @@ import { openSettings } from "./settings.js";
 /** @typedef {Record<string, Color>} Theme Herdr's theme colors, all #rrggbb. */
 /** @typedef {import("./spotify").Player} Player */
 
+/** The terminal font (JetBrains Mono unless the layout or settings pick another). */
+const mono = () => String(settings()?.font_family || "JetBrains Mono");
 /** @param {string} name @param {number} size */
 const icon = (name, size) => svg("mods/spotify-sidebar/" + name + ".svg").size(size).flex_none();
 /** @param {string} text @param {number} size @param {Color} color */
@@ -163,10 +166,10 @@ const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent:
 /** @param {Mini} v @param {Theme} t */
 function device(v, t) {
   const d = v.player.device;
-  const text = d?.name ?? (v.player.signin ? "Not signed in" : "No active device");
+  const text = d ? deviceName(d) : (v.player.signin ? "Not signed in" : "No active device");
   return h_flex().id("device").h(20).flex_none().gap(6).items_center().text_color(t.muted).cursor_pointer()
     .hover(h => h.text_color(t.foreground)).tooltip("Choose where Spotify plays")
-    .on_click((_e, cx) => v.player.signin ? openSettings() : v.openDevices())
+    .on_click(() => v.player.signin ? openSettings() : v.openDevices())
     .child(icon("device", 13)).child(label(text, 12, t.muted)).child(label("⌄", 11, t.dim));
 }
 
@@ -185,7 +188,8 @@ export function panel(v, t) {
   const showControls = v.coverHovered || v.pressed != null;
   const c = controls(v, overArt(t));
   const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()
-    .cursor_pointer().tooltip(s.signin ? "Sign in to Spotify" : track?.album || "Open Spotify")
+    // No tooltip when signed in: it would pop up as the pointer leaves a control over the art.
+    .cursor_pointer().when(Boolean(s.signin), el => el.tooltip("Sign in to Spotify"))
     .on_hover((hovered, cx) => { v.coverHovered = hovered; cx.notify(); })
     .on_click((_e, cx) => s.signin ? openSettings() : v.openUri(null, cx))
     .child(sleeve.size_full())
@@ -212,7 +216,8 @@ export function panel(v, t) {
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(track ? marquee(v, "player-line", line, 12, t.foreground, { bold: true }) : label(line, 12, t.muted))
         .child(bar))
-      .child(div().flex_none().pb(1).text_size(11).text_color(t.muted).child(timed ? clock(position) : "")))
+      // Monospace digits, so the time doesn't shift as they change.
+      .child(div().flex_none().pb(1).text_size(11).font_family(mono()).text_color(t.muted).child(timed ? clock(position) : "")))
     // Always 14px, so the panel's height doesn't jump between tracks.
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
   root.child(art).child(info).child(volume(v, t)).child(device(v, t));

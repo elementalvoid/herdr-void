@@ -8,7 +8,7 @@ import { pinPlaylist, readPins } from "./pins.js";
 import { coverAsset } from "./display.js";
 import { panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
-import { devicesState, devicesView } from "./devices.js";
+import { devicesState, devicesView, loadComputerNames } from "./devices.js";
 import { AUTH_KEY, NUDGE_KEY, api } from "./web.js";
 import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
 
@@ -24,11 +24,15 @@ const pinFile = () => directory() + "/playlists.json";
 const message = e => String(e instanceof Error ? e.message : e);
 const transportKeys = ["toggle", "play", "pause", "previous", "next", "louder", "quieter", "like", "shuffle", "repeat"];
 
-// The cover is the one thing still done locally: fetch() here reads text only, not images.
+// Album art: the API gives an i.scdn.co URL, but fetch() here reads text only, so curl saves the image.
+// Only the current cover is kept (Spotify's terms: cache content only as strictly necessary).
 /** @param {string} url @param {string} file */
 async function downloadCover(url, file) {
-  const r = await exec("osascript", ["-l", "JavaScript", appHome() + "/mods/" + MOD + "/macos.jxa", "cover", url, file], { timeout: 15000 });
-  if (r.code !== 0 || !JSON.parse(r.stdout.trim() || "{}").ok) throw new Error("Artwork unavailable.");
+  const r = await exec("curl", ["-fsSL", "--max-time", "15", "-o", file, url], { timeout: 20000 });
+  if (r.code !== 0) throw new Error("Artwork unavailable.");
+  const dir = file.slice(0, file.lastIndexOf("/"));
+  for (const name of await fs.readdir(dir))
+    if (/^[a-f0-9]{40}\.jpg$/.test(name) && dir + "/" + name !== file) await fs.unlink(dir + "/" + name);
 }
 
 /** @param {unknown} e */
@@ -103,6 +107,7 @@ export default class SpotifySidebar extends View {
       }
     });
     cx.spawn(async cx => {
+      await loadComputerNames();
       await this.refresh(cx);
       for (;;) {
         await cx.sleep(this.pollDelay());
@@ -184,7 +189,10 @@ export default class SpotifySidebar extends View {
     cx.spawn(async cx => {
       const file = appHome() + "/" + path;
       try {
-        if (!await fs.exists(file)) await downloadCover(url, file);
+        if (!await fs.exists(file)) {
+          await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
+          await downloadCover(url, file);
+        }
         if (await fs.exists(file) && this.coverRequest === path) {
           this.cover = path;
           cx.notify();
