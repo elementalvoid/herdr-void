@@ -1,0 +1,10 @@
+{
+  "global": {
+    "ctrl-cmd-p": "spotify-sidebar.toggle",
+    "ctrl-cmd-left": "spotify-sidebar.previous",
+    "ctrl-cmd-right": "spotify-sidebar.next",
+    "ctrl-cmd-up": "spotify-sidebar.louder",
+    "ctrl-cmd-down": "spotify-sidebar.quieter",
+    "ctrl-cmd-l": "spotify-sidebar.like"
+  }
+}
