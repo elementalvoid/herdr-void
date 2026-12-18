@@ -5,7 +5,7 @@ import * as fs from "fs/promises";
 // ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only the bare "os" ("node:os" fails to load).
 import { platform } from "os";
 import { coverAsset } from "./display.js";
-import { panel } from "./views.js";
+import { UP_NEXT_HEIGHT, panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
 import { devicesState, devicesView, loadComputerNames } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
@@ -72,6 +72,10 @@ export default class SpotifySidebar extends View {
     this.pressed = null;
     /** @type {Map<string, boolean | null>} Saved-in-library per track URI; null while asking. */
     this.liked = new Map();
+    /** @type {{ uri: string, title: string, artist: string }[]} The next tracks, from GET /me/player/queue. */
+    this.queue = [];
+    /** @type {string | null} The track the queue was read for; it's read again when that changes. */
+    this.queueFor = null;
     /** @type {Map<string, string>} Names of playlists playback started from, by URI. */
     this.contexts = new Map();
     /** @type {string | null} The asset path drawn as the sleeve. */
@@ -178,6 +182,7 @@ export default class SpotifySidebar extends View {
     this.loadCover(cx, state.track?.art);
     this.loadLiked(cx, state.track?.id);
     this.loadContext(cx, state.context);
+    this.loadQueue(cx, state);
     cx.notify();
   }
 
@@ -224,6 +229,26 @@ export default class SpotifySidebar extends View {
     cx.spawn(async cx => {
       try { this.contexts.set(uri, (await api(cx, "GET", "/playlists/" + id, { query: { fields: "name" } }))?.name ?? ""); }
       catch { /* Liked Songs and other private collections have no readable name: show none. */ }
+      cx.notify();
+    });
+  }
+
+  // Read when the track or what it plays from changes, not on every poll: the queue only moves then.
+  /** @param {Context} cx @param {Player} state */
+  loadQueue(cx, state) {
+    const key = state.track ? `${state.track.id}|${state.context ?? ""}|${state.shuffle}` : null;
+    if (key === this.queueFor) return;
+    this.queueFor = key;
+    if (!key) { this.queue = []; return; }
+    cx.spawn(async cx => {
+      try {
+        const items = (await api(cx, "GET", "/me/player/queue"))?.queue ?? [];
+        if (this.queueFor !== key) return;
+        this.queue = items.slice(0, 3).map((/** @type {any} */ q) => ({
+          uri: q.uri, title: q.name,
+          artist: q.artists?.map((/** @type {{ name: string }} */ a) => a.name).join(", ") || q.show?.name || "",
+        }));
+      } catch { this.queueFor = null; /* Try again at the next poll. */ }
       cx.notify();
     });
   }
@@ -318,6 +343,14 @@ export default class SpotifySidebar extends View {
         if (!uri || liked == null) return;
         send = cx => api(cx, liked ? "DELETE" : "PUT", "/me/library", { query: { uris: uri } });
         this.liked.set(uri, !liked);
+        break;
+      }
+      case "skip": {
+        // Up next: there's no "jump to queue item" call, so press Next that many times.
+        const times = Math.max(1, Math.min(20, Math.round(Number(value))));
+        send = async cx => { for (let i = 0; i < times; i++) await api(cx, "POST", "/me/player/next"); };
+        script = null;
+        if (restricted) send = async () => { for (let i = 0; i < times; i++) await desktop("next"); };
         break;
       }
       case "device":
@@ -425,7 +458,7 @@ export default class SpotifySidebar extends View {
 
   // The docked block's height follows the square art.
   fitDock() {
-    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 172 });
+    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 152 + UP_NEXT_HEIGHT });
   }
 
   /** @param {Context} cx */

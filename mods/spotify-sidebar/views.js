@@ -128,6 +128,9 @@ function clock(seconds) {
   return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
 }
 
+/** Height of Up next: its label and three 20px rows. main.js sizes the docked panel with it. */
+export const UP_NEXT_HEIGHT = 14 + 1 + 3 * 21;
+
 // Controls drawn over the art: white on a dark scrim, whatever the theme.
 /** @param {Theme} t @returns {Theme} */
 const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent: "#ffffff", accent_foreground: "#000000" });
@@ -136,8 +139,8 @@ const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent:
 function device(v, t) {
   const d = v.player.device;
   const text = d ? deviceName(d) : (v.player.signin ? "Not signed in" : "No active device");
-  return h_flex().id("device").h(20).flex_none().gap(6).items_center().text_color(t.muted).cursor_pointer()
-    .hover(h => h.text_color(t.foreground)).tooltip("Choose where Spotify plays")
+  return h_flex().id("device").h(22).flex_1().min_w(0).px(6).gap(6).items_center().rounded(5).text_color(t.muted).cursor_pointer()
+    .hover(h => h.bg(t.hover).text_color(t.foreground)).tooltip("Choose where Spotify plays")
     .on_click(() => v.player.signin ? openSettings() : v.openDevices())
     .child(icon(deviceIcon(d?.type ?? "Computer"), 13)).child(label(text, 12, t.muted))
     .child(label("⌄", 11, t.dim));
@@ -165,6 +168,7 @@ export function panel(v, t) {
     .child(sleeve.size_full())
     .when(showControls && !s.signin, el => el.child(h_flex().absolute().top(0).left(0).size_full().bg("#0000008c")
       .items_center().justify_center().child(c.group)
+      .child(div().absolute().top(6).left(6).child(button(overArt(t), "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 30 })))
       .child(div().absolute().top(6).right(6).child(c.like))
       .child(div().absolute().bottom(6).left(6).child(c.shuffle))
       .child(div().absolute().bottom(6).right(6).child(c.repeat))));
@@ -190,9 +194,24 @@ export function panel(v, t) {
       .child(div().flex_none().pb(1).text_size(11).font_family(mono()).text_color(t.muted).child(timed ? clock(position) : "")))
     // Always 14px, so the panel's height doesn't jump between tracks.
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
-  root.child(art).child(info).child(volume(v, t)).child(device(v, t));
-  // The toolbar: popups on the left, settings on the right.
-  return root.child(h_flex().h(22).flex_none().items_center().justify_between()
+  root.child(art).child(info).child(volume(v, t)).child(upNext(v, t));
+  // The toolbar: Playlists, then where it plays.
+  return root.child(h_flex().h(22).flex_none().gap(4).items_center()
     .child(button(t, "playlists", "Your playlists", () => openPlaylists(s.context), { glyph: "playlist", text: "Playlists", size: 22, disabled: Boolean(s.signin) }))
-    .child(button(t, "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 22 })));
+    .child(device(v, t)));
+}
+
+// The next three tracks. Always three rows tall, so the panel's height doesn't change.
+/** @param {Mini} v @param {Theme} t */
+function upNext(v, t) {
+  const box = v_flex().h(UP_NEXT_HEIGHT).flex_none().gap(1)
+    .child(div().h(14).text_size(11).text_color(t.dim).child("Up next"));
+  v.queue.forEach((q, i) => {
+    box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).items_center().rounded(4).cursor_pointer()
+      .hover(h => h.bg(t.hover)).tooltip(i ? `Skip ${i + 1} tracks to play this` : "Skip to this track")
+      .on_click((_e, cx) => v.control("skip", cx, i + 1))
+      .child(label([q.title, q.artist].filter(Boolean).join(" — "), 12, t.muted)));
+  });
+  if (!v.queue.length) box.child(label(v.player.track ? "Nothing queued" : "", 12, t.dim));
+  return box;
 }
