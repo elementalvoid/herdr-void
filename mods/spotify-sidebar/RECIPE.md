@@ -86,7 +86,7 @@ Playlists and Search show the Spotify logo in their header.
 - **The Spotify window**: `play track` brings it up without activating it, so handing focus back does nothing; hide it instead.
 - **Spotify's quotas are unpublished** and shared across your developer account.
 - **Personal-tier apps**: only the app owner and up to 5 users on the app's User Management page can sign in, and controlling playback needs Premium.
-- **`security add-generic-password -w <json>`** puts the tokens on a command line for a moment, visible to processes running as the same user.
+- **`security add-generic-password -w <json>`** puts the tokens on a command line for a moment. That adds no exposure: only same-user processes can see it, and they can already read the item with `security find-generic-password -w`.
 - **Up next skips** cost one request (or one desktop-app command) per song skipped.
 - **Search and playlist rows** use icons and colored tiles, not cover art, to avoid a download per row.
 

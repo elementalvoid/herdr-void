@@ -65,8 +65,10 @@ async function clientId() {
 const base64url = bytes => Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 // ---- Keychain -------------------------------------------------------------------------------
-// shortcut: `security -w <json>` puts the tokens on a command line for a moment (visible to this
-// user's `ps`); move to a Security-framework helper if that matters.
+// `security -w <json>` puts the tokens on a command line for a moment. Only processes running as
+// this user (or root) can see another process's arguments on macOS, and those can already read the
+// item silently with `security find-generic-password -w` (it trusts /usr/bin/security), so this adds
+// no exposure. Locking the item to one signed binary would need Keychain APIs a mod can't call.
 
 /** @param {string} id @returns {Promise<Session | null>} */
 async function loadSession(id) {
