@@ -12,7 +12,7 @@ import { formatShortcut } from "./shortcut.js";
 /** @typedef {import("./spotify").Player} Player */
 
 /** @param {string} name @param {number} size */
-const icon = (name, size) => svg("mods/spotify-mini/" + name + ".svg").size(size).flex_none();
+const icon = (name, size) => svg("mods/spotify-sidebar/" + name + ".svg").size(size).flex_none();
 /** @param {string} text @param {number} size @param {Color} color */
 const label = (text, size, color) => div().min_w(0).truncate().text_size(size).text_color(color).child(text);
 /** @param {Player} s */
@@ -20,7 +20,7 @@ const canLike = s => Boolean(s.track?.id?.startsWith("spotify:track:"));
 // A key as Herdr's own labels write it ("ctrl-cmd-p": "⌃⌘P"). `mac` is the view's: the local OS.
 /** @param {string} command @param {ReturnType<typeof keys>} bindings @param {boolean} mac */
 function globalChord(command, bindings, mac) {
-  const key = bindings.find(binding => binding.section === "global" && binding.action === "spotify-mini." + command);
+  const key = bindings.find(binding => binding.section === "global" && binding.action === "spotify-sidebar." + command);
   return key ? formatShortcut(key.keys, mac) : undefined;
 }
 
@@ -159,7 +159,7 @@ const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent:
 /** @param {Mini} v @param {Theme} t */
 export function panel(v, t) {
   const s = v.player, track = s.track;
-  const title = track?.title || "Spotify Mini";
+  const title = track?.title || "Spotify Sidebar";
   const subtitle = track?.artist || s.error || (s.running === false ? "Press play to resume" : "");
   // No track: the status (error, "Press play to resume") stands alone.
   const line = track ? [title, subtitle].filter(Boolean).join(" — ") : subtitle || title;
@@ -167,7 +167,7 @@ export function panel(v, t) {
     .on_size_change((size, cx) => v.resized(size, cx))
     .on_hover((hovered, cx) => { v.hovered = hovered; cx.notify(); });
   // Full-width square art; clicking it opens Spotify. Controls show over it on hover.
-  const sleeve = v.cover ? image(v.cover) : image("mods/spotify-mini/record.svg");
+  const sleeve = v.cover ? image(v.cover) : image("mods/spotify-sidebar/record.svg");
   const showControls = v.coverHovered || v.pressed != null || v.desktopAction != null;
   const { group, like } = controls(v, overArt(t));
   const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()

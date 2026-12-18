@@ -41,7 +41,7 @@ export interface Request {
   intent: PlayIntent | null;
 }
 
-/** A pinned playlist, as saved in data/spotify-mini/playlists.json. */
+/** A pinned playlist, as saved in data/spotify-sidebar/playlists.json. */
 export interface Pin {
   id: string;
   name: string;

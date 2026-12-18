@@ -12,7 +12,7 @@ import { panel } from "./views.js";
 /** @typedef {import("./spotify").Player} Player */
 /** @typedef {import("./spotify").Pin} Pin */
 
-const MOD = "spotify-mini";
+const MOD = "spotify-sidebar";
 const directory = () => appHome() + "/data/" + MOD;
 const pinFile = () => directory() + "/playlists.json";
 /** @param {unknown} e */
@@ -38,7 +38,7 @@ async function spotify(command, ...args) {
   return result;
 }
 
-export default class SpotifyMini extends View {
+export default class SpotifySidebar extends View {
   /** @param {unknown} _p @param {Context} cx */
   init(_p, cx) {
     // block: the layout block id the docked player resizes when its pin list opens.

@@ -1,7 +1,7 @@
 /** @param {string | undefined} url @returns {string | null} */
 export function coverAsset(url) {
   const match = /^https:\/\/i\.scdn\.co\/image\/([a-fA-F0-9]{40})$/.exec(url || "");
-  return match ? "data/spotify-mini/art/" + match[1].toLowerCase() + ".jpg" : null;
+  return match ? "data/spotify-sidebar/art/" + match[1].toLowerCase() + ".jpg" : null;
 }
 
 /** @param {number | undefined} textWidth @param {number | undefined} clipWidth @param {number} zoom */
