@@ -1,10 +1,11 @@
 import { div, svg, image } from "gpui-kit";
-import { h_flex, v_flex, Input, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
+import { h_flex, v_flex, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 
 import { keys, settings } from "herdr";
 import { scrollDistance } from "./display.js";
 import { formatShortcut } from "./shortcut.js";
 import { openSettings } from "./settings.js";
+import { openPlaylists } from "./playlists.js";
 import { deviceIcon, deviceName } from "./devices.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -121,38 +122,6 @@ function volume(v, t) {
     .child(div().flex_1().min_w(0).child(slider));
 }
 
-/** @param {Mini} v @param {Theme} t */
-function pinList(v, t) {
-  const area = v_flex().flex_1().min_h(0).gap(6);
-  if (v.editing) {
-    const field = (/** @type {import("gpui-base").InputState} */ state) => Input.new(state).w_full().h(30).px(9).rounded(6).bg(t.background)
-      .border_1().border_color(t.input).text_size(13).text_color(t.foreground);
-    area.child(field(v.nameField)).child(field(v.linkField))
-      .child(h_flex().gap(4).justify_end()
-        .child(button(t, "cancel", "Cancel", cx => v.endEdit(cx), { text: "Cancel", disabled: v.saving }))
-        .child(button(t, "save", "Save pinned playlist", cx => v.savePin(cx), { text: "Save pin", primary: true, disabled: v.saving })));
-  } else {
-    const list = v_flex().id("pins").w_full().flex_1().min_h(0).overflow_y_scrollbar();
-    /** @type {Color[]} */
-    const hues = ["#2b594b", "#61455b", "#635035", "#355269", "#564a70"];
-    for (const pin of v.pins) {
-      const color = hues[parseInt(pin.id.slice(-4), 36) % hues.length];
-      list.child(h_flex().items_center().h(39).flex_none().gap(6)
-        .child(h_flex().id("pin-" + pin.id).h_full().flex_1().min_w(0).gap(10).px(3).items_center()
-          .rounded(5).cursor_pointer().hover(h => h.bg(t.hover)).tooltip("Play " + pin.name)
-          .on_click((_e, cx) => v.control("play-uri", cx, "spotify:playlist:" + pin.id))
-          .child(h_flex().size(29).flex_none().rounded(4).bg(color).text_color("#ffffff").items_center().justify_center().child(icon("playlist", 16)))
-          .child(label(pin.name, 13, t.foreground).font_medium()))
-        .child(button(t, "remove-" + pin.id, "Unpin " + pin.name, cx => v.updatePins(cx, pins => pins.filter(p => p.id !== pin.id)),
-          { text: "−", disabled: v.saving })));
-    }
-    if (!v.pins.length) list.child(label("Pin a playlist with its Spotify share link.", 12, t.muted));
-    area.child(list);
-  }
-  if (v.pinError) area.child(div().text_size(12).text_color(t.blocked).child(v.pinError));
-  return area;
-}
-
 /** @param {number | undefined} seconds */
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds || 0));
@@ -222,13 +191,8 @@ export function panel(v, t) {
     // Always 14px, so the panel's height doesn't jump between tracks.
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
   root.child(art).child(info).child(volume(v, t)).child(device(v, t));
-  return root
-    .child(v_flex().flex_1().min_h(0).gap(6).when(!v.pinsOpen, el => el.justify_center())
-      .child(h_flex().h(22).flex_none().items_center().justify_between()
-        .child(h_flex().id("pins-toggle").gap(6).items_center().cursor_pointer().on_click((_e, cx) => v.togglePins(cx))
-          .child(label(v.pinsOpen ? "▾" : "▸", 11, t.muted)).child(label("Pinned playlists", 12, t.muted)))
-        .child(h_flex().gap(2).items_center()
-          .when(v.pinsOpen && !v.editing, el => el.child(button(t, "new-pin", "Pin a playlist", cx => v.editPin(cx), { text: "+ Pin" })))
-          .child(button(t, "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 22 }))))
-      .when(v.pinsOpen, el => el.child(pinList(v, t))));
+  // The toolbar: popups on the left, settings on the right.
+  return root.child(h_flex().h(22).flex_none().items_center().justify_between()
+    .child(button(t, "playlists", "Your playlists", () => openPlaylists(s.context), { glyph: "playlist", text: "Playlists", size: 22, disabled: Boolean(s.signin) }))
+    .child(button(t, "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 22 })));
 }

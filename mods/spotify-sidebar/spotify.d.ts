@@ -53,12 +53,6 @@ export interface Request {
   send: (cx: import("gpui-kit").Context) => Promise<unknown>;
 }
 
-/** A pinned playlist, as saved in data/spotify-sidebar/playlists.json. */
-export interface Pin {
-  id: string;
-  name: string;
-}
-
 /** Measurements for one scrolling label. */
 export interface Marquee {
   text: string;

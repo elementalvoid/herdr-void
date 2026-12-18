@@ -2,6 +2,15 @@
   "place": "none",
   "title": "Spotify Sidebar",
   "palette": [
-    { "title": "Spotify settings", "command": "spotify-sidebar.settings", "words": "client id spotify" }
+    {
+      "title": "Spotify settings",
+      "command": "spotify-sidebar.settings",
+      "words": "client id spotify"
+    },
+    {
+      "title": "Spotify playlists",
+      "command": "spotify-sidebar.playlists",
+      "words": "spotify playlist play"
+    }
   ]
 }

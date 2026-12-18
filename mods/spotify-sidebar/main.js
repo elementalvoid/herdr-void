@@ -1,25 +1,22 @@
 import { View } from "gpui-kit";
-import { InputState, SliderState } from "gpui-base";
-import { appHome, checking, exec, nextCommand, notify, openOverlay, props, readTextFile, run, settings, shared, theme, window, writeTextFile } from "herdr";
+import { SliderState } from "gpui-base";
+import { appHome, checking, exec, nextCommand, notify, openOverlay, props, run, settings, shared, theme, window } from "herdr";
 import * as fs from "fs/promises";
 // ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only the bare "os" ("node:os" fails to load).
 import { platform } from "os";
-import { pinPlaylist, readPins } from "./pins.js";
 import { coverAsset } from "./display.js";
 import { panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
 import { devicesState, devicesView, loadComputerNames } from "./devices.js";
+import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
 import { AUTH_KEY, NUDGE_KEY, api } from "./web.js";
 import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("./views.js").Theme} Theme */
 /** @typedef {import("./spotify").Player} Player */
-/** @typedef {import("./spotify").Pin} Pin */
 
 const MOD = "spotify-sidebar";
-const directory = () => appHome() + "/data/" + MOD;
-const pinFile = () => directory() + "/playlists.json";
 /** @param {unknown} e */
 const message = e => String(e instanceof Error ? e.message : e);
 const transportKeys = ["toggle", "play", "pause", "previous", "next", "louder", "quieter", "like", "shuffle", "repeat"];
@@ -58,6 +55,7 @@ export default class SpotifySidebar extends View {
     const view = props()?.view;
     if (view === "settings") { this.settings = settingsState(cx); return; }
     if (view === "devices") { this.devices = devicesState(cx); return; }
+    if (view === "playlists") { this.playlists = playlistsState(cx); return; }
     // block: the layout block id the docked player resizes to fit.
     /** @type {string | undefined} */
     this.dock = (/** @type {{ block?: string } | null} */ (props()) ?? {}).block;
@@ -77,16 +75,8 @@ export default class SpotifySidebar extends View {
     this.contexts = new Map();
     /** @type {string | undefined} The AUTH_KEY/NUDGE_KEY values last refreshed for. */
     this.nudged = undefined;
-    /** @type {Pin[]} */
-    this.pins = [];
-    this.pinError = "";
-    this.pinsOpen = false;
-    this.editing = false;
-    this.saving = false;
-    /** @type {InputState | null} */
-    this.nameField = null;
-    /** @type {InputState | null} */
-    this.linkField = null;
+    /** @type {unknown} The last PLAY_KEY request handled; one made before this copy started is never replayed. */
+    this.playSeen = shared(PLAY_KEY);
     /** @type {string | null} The asset path drawn as the sleeve. */
     this.cover = null;
     /** @type {string | null} */
@@ -106,16 +96,12 @@ export default class SpotifySidebar extends View {
     this.volume.on("change", (v, cx) => { this.dragVolume = Number(v); cx.notify(); });
     this.volume.on("release", (v, cx) => { this.dragVolume = null; this.control("volume", cx, Number(v)); });
     if (checking()) return;
-    cx.spawn(async cx => {
-      try { this.pins = readPins(await readTextFile(pinFile())); }
-      catch (e) { this.pinError = message(e); }
-      cx.notify();
-    });
     if (!this.mac) return;
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
         if (command === "settings") openSettings();
+        else if (command === "playlists") openPlaylists(this.player.context);
         else if (transportKeys.includes(command)) this.control(command, cx);
       }
     });
@@ -433,72 +419,9 @@ export default class SpotifySidebar extends View {
     cx.notify();
   }
 
-  // The docked block's height follows the square art, plus the pin list when open.
+  // The docked block's height follows the square art.
   fitDock() {
-    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 172 + this.pinsHeight() });
-  }
-
-  // Height the open pin list needs: its rows (39px each, up to 5 before it scrolls), the form, an error line.
-  pinsHeight() {
-    if (!this.pinsOpen) return 0;
-    let content = 16; // the empty-list hint
-    if (this.editing) content = 96;
-    else if (this.pins.length) content = Math.min(this.pins.length, 5) * 39;
-    return 12 + content + (this.pinError ? 22 : 0);
-  }
-
-  /** @param {Context} cx @param {boolean} [open] */
-  togglePins(cx, open = !this.pinsOpen) {
-    this.pinsOpen = open;
-    this.fitDock();
-    cx.notify();
-  }
-
-  /** @param {Context} cx */
-  editPin(cx) {
-    this.pinError = "";
-    const nameField = this.nameField = InputState.new({ placeholder: "Playlist name" });
-    const linkField = this.linkField = InputState.new({ placeholder: "Paste Spotify playlist link" });
-    nameField.on("submit", () => linkField.focus());
-    linkField.on("submit", (_e, cx) => this.savePin(cx));
-    this.editing = true;
-    this.fitDock();
-    cx.notify();
-    nameField.focus();
-  }
-
-  /** @param {Context} cx */
-  endEdit(cx) {
-    this.editing = false;
-    this.pinError = "";
-    // Hand the keyboard back to whatever had it before the fields.
-    this.nameField?.blur();
-    this.linkField?.blur();
-    this.fitDock();
-    cx.notify();
-  }
-
-  /** @param {Context} cx */
-  savePin(cx) {
-    const name = this.nameField.value(), link = this.linkField.value();
-    this.updatePins(cx, pins => pinPlaylist(pins, name, link));
-  }
-
-  /** @param {Context} cx @param {(pins: Pin[]) => Pin[]} change */
-  updatePins(cx, change) {
-    if (this.saving) return;
-    this.saving = true;
-    cx.spawn(async cx => {
-      try {
-        await fs.mkdir(directory(), { recursive: true });
-        const text = await readTextFile(pinFile());
-        const pins = change(readPins(text));
-        await writeTextFile(pinFile(), JSON.stringify(pins, null, 2) + "\n", text);
-        this.pins = pins;
-        this.endEdit(cx);
-      } catch (e) { this.pinError = message(e); }
-      finally { this.saving = false; this.fitDock(); cx.notify(); }
-    });
+    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 172 });
   }
 
   /** @param {Context} cx */
@@ -507,6 +430,13 @@ export default class SpotifySidebar extends View {
     const t = /** @type {Theme} */ (theme());
     if (this.settings) return settingsView(this.settings, t, cx);
     if (this.devices) return devicesView(this.devices, t, cx);
+    if (this.playlists) return playlistsView(this.playlists, t);
+    // A playlist picked in the dialog: play it here, where the device (and its restrictions) is known.
+    const request = /** @type {{ uri?: string } | undefined} */ (shared(PLAY_KEY));
+    if (request !== this.playSeen) {
+      this.playSeen = request;
+      if (request?.uri && !checking()) this.control("play-uri", cx, request.uri);
+    }
     // Signed in/out, or a device picked in the popup: read the player now rather than at the next poll.
     const nudge = String(shared(AUTH_KEY)) + "|" + String(shared(NUDGE_KEY));
     if (this.nudged !== undefined && this.nudged !== nudge && this.mac && !checking()) cx.spawn(async cx => this.refresh(cx));
