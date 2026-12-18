@@ -340,7 +340,16 @@ export default class SpotifyMini extends View {
 
   // The docked block's height follows the square art, plus the pin list when open.
   fitDock() {
-    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 128 + (this.pinsOpen ? 176 : 0) });
+    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 128 + this.pinsHeight() });
+  }
+
+  // Height the open pin list needs: its rows (39px each, up to 5 before it scrolls), the form, an error line.
+  pinsHeight() {
+    if (!this.pinsOpen) return 0;
+    let content = 16; // the empty-list hint
+    if (this.editing) content = 96;
+    else if (this.pins.length) content = Math.min(this.pins.length, 5) * 39;
+    return 12 + content + (this.pinError ? 22 : 0);
   }
 
   /** @param {Context} cx @param {boolean} [open] */
@@ -358,6 +367,7 @@ export default class SpotifyMini extends View {
     nameField.on("submit", () => linkField.focus());
     linkField.on("submit", (_e, cx) => this.savePin(cx));
     this.editing = true;
+    this.fitDock();
     cx.notify();
     nameField.focus();
   }
@@ -369,6 +379,7 @@ export default class SpotifyMini extends View {
     // Hand the keyboard back to whatever had it before the fields.
     this.nameField?.blur();
     this.linkField?.blur();
+    this.fitDock();
     cx.notify();
   }
 
@@ -391,7 +402,7 @@ export default class SpotifyMini extends View {
         this.pins = pins;
         this.endEdit(cx);
       } catch (e) { this.pinError = message(e); }
-      finally { this.saving = false; cx.notify(); }
+      finally { this.saving = false; this.fitDock(); cx.notify(); }
     });
   }
 
