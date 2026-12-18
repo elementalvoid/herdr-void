@@ -1,6 +1,6 @@
 import { View } from "gpui-kit";
 import { InputState, SliderState } from "gpui-base";
-import { appHome, checking, exec, nextCommand, notify, props, readTextFile, run, theme, window, writeTextFile } from "herdr";
+import { appHome, checking, exec, nextCommand, notify, props, readTextFile, run, settings, theme, window, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
 // ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only the bare "os" ("node:os" fails to load).
 import { platform } from "os";
@@ -75,6 +75,9 @@ export default class SpotifyMini extends View {
     this.coverRequest = null;
     this.coverRetry = 0;
     this.hovered = false;
+    this.coverHovered = false;
+    /** @type {number} The panel's width in px at zoom 1; the art is a full-width square. */
+    this.width = 0;
     /** @type {Map<string, import("./spotify").Marquee>} */
     this.marquees = new Map();
     /** @type {number | null} */
@@ -321,11 +324,29 @@ export default class SpotifyMini extends View {
     });
   }
 
+  /** Side of the square art: the panel's width less its 10px padding. */
+  coverSize() {
+    return Math.max(80, (this.width || 260) - 20);
+  }
+
+  /** @param {{ width: number }} size Window px. @param {Context} cx */
+  resized(size, cx) {
+    const width = Math.round(size.width / (Number(settings()?.zoom) || 1));
+    if (width === this.width) return;
+    this.width = width;
+    this.fitDock();
+    cx.notify();
+  }
+
+  // The docked block's height follows the square art, plus the pin list when open.
+  fitDock() {
+    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 128 + (this.pinsOpen ? 176 : 0) });
+  }
+
   /** @param {Context} cx @param {boolean} [open] */
   togglePins(cx, open = !this.pinsOpen) {
     this.pinsOpen = open;
-    // The docked player grows to show the list and shrinks back when it folds.
-    if (this.dock) run("layout.resize", { id: this.dock, px: open ? 502 : 326 });
+    this.fitDock();
     cx.notify();
   }
 

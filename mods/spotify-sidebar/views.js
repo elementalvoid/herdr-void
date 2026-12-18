@@ -72,31 +72,30 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
 /** @param {Mini} v @param {Theme} t */
 function controls(v, t) {
   const s = v.player;
-  const group = h_flex().items_center().gap(6).flex_none();
+  const group = h_flex().items_center().gap(10).flex_none();
   /** @type {[string, string, string, boolean][]} */
   const items = [
     ["previous", "previous", "Previous track", !s.running],
     ["toggle", s.playing ? "pause" : "play", s.playing ? "Pause" : "Play", false],
     ["next", "next", "Next track", !s.running],
-    ["like", "like", "Like / Unlike", !canLike(s)],
   ];
   const bindings = keys();
-  for (const [cmd, glyph, tip, disabled] of items) {
+  /** @param {string} cmd @param {string} glyph @param {string} tip @param {boolean} disabled @param {number} size */
+  const control = (cmd, glyph, tip, disabled, size) => {
     const key = globalChord(cmd, bindings, v.mac);
     // A click belongs to the glyph that was drawn. A delayed/duplicate Pause
     // callback must still send Pause even if the underlying model now says paused.
     let action = cmd;
     if (cmd === "toggle" && s.running && s.track) action = s.playing ? "pause" : "play";
-    group.child(button(t, cmd, key ? tip + " (" + key + ")" : tip,
+    return button(t, cmd, key ? tip + " (" + key + ")" : tip,
       cx => v.control(action, cx, cmd === "like" ? s.track.id : undefined), {
       glyph, disabled: !v.mac || disabled, pressed: v.pressed === cmd || v.desktopAction === cmd,
-      size: cmd === "toggle" ? 46 : 36, primary: cmd === "toggle",
-    }));
-  }
-  return group;
+      size, primary: cmd === "toggle",
+    });
+  };
+  for (const [cmd, glyph, tip, disabled] of items) group.child(control(cmd, glyph, tip, disabled, cmd === "toggle" ? 46 : 36));
+  return { group, like: control("like", "like", "Like / Unlike", !canLike(s), 30) };
 }
-
-
 
 // Spotify closed: an inert, dimmed track keeps the row (and the panel's spacing) in place.
 /** @param {Mini} v @param {Theme} t */
@@ -104,15 +103,15 @@ function volume(v, t) {
   const on = v.player.running === true;
   const level = v.dragVolume ?? v.player.volume ?? 0;
   const slider = on ? Slider.new(v.volume).w_full().child(
-    SliderTrack.new(v.volume).h(20).w_full().flex().items_center().cursor_pointer().child(
-      SliderIndicator.new(v.volume).relative().w_full().h(4).rounded(2).bg(t.border)
-        .range_style(fill => fill.bg(t.accent).rounded(2))
-        .child(SliderThumb.new(v.volume).id("volume-thumb").size(12).rounded(6).bg(t.foreground).ml(-6).mt(-4))))
-    : h_flex().h(20).w_full().items_center().child(div().w_full().h(4).rounded(2).bg(t.border));
-  return h_flex().gap(12).items_center().h(24).when(!on, el => el.opacity(0.4))
-    .child(label("Volume", 12, t.muted))
-    .child(div().flex_1().min_w(0).child(slider))
-    .child(div().w(36).text_right().text_size(11).text_color(t.muted).child(on ? level + "%" : "–"));
+    SliderTrack.new(v.volume).h(16).w_full().flex().items_center().cursor_pointer().child(
+      SliderIndicator.new(v.volume).relative().w_full().h(3).rounded(2).bg(t.border)
+        .range_style(fill => fill.bg(t.foreground).rounded(2))
+        .child(SliderThumb.new(v.volume).id("volume-thumb").size(10).rounded(5).bg(t.foreground).ml(-5).mt(-4))))
+    : h_flex().h(16).w_full().items_center().child(div().w_full().h(3).rounded(2).bg(t.border));
+  return h_flex().id("volume").gap(10).items_center().h(20).when(!on, el => el.opacity(0.4))
+    .tooltip(on ? "Volume " + level + "%" : "Volume")
+    .child(div().text_color(t.muted).child(icon("volume", 13)))
+    .child(div().flex_1().min_w(0).child(slider));
 }
 
 /** @param {Mini} v @param {Theme} t */
@@ -153,59 +152,47 @@ function clock(seconds) {
   return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
 }
 
-/** @param {boolean} playing @param {Color} restingColor @param {Color} activeColor */
-function playingMark(playing, restingColor, activeColor) {
-  const bars = h_flex().flex_none().gap(2).h(13).items_end();
-  for (const [i, height] of [7, 12, 9].entries()) {
-    bars.child(div().id("beat-" + i).w(2).h(height).rounded(1).bg(playing ? activeColor : restingColor)
-      .when(playing, el => el.loop("height", { from: 3, to: height, period: 700 + i * 190 })));
-  }
-  return bars;
-}
+// Controls drawn over the art: white on a dark scrim, whatever the theme.
+/** @param {Theme} t @returns {Theme} */
+const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent: "#ffffff", accent_foreground: "#000000" });
 
 /** @param {Mini} v @param {Theme} t */
 export function panel(v, t) {
   const s = v.player, track = s.track;
   const title = track?.title || "Spotify Mini";
   const subtitle = track?.artist || s.error || (s.running === false ? "Press play to resume" : "");
-  const root = v_flex().id("spotify-panel").size_full().min_h(0).bg(t.popover).text_color(t.foreground)
-    .border_t(1).border_color(t.border)
+  const line = subtitle ? title + " — " + subtitle : title;
+  const root = v_flex().id("spotify-panel").size_full().min_h(0).px(10).pt(10).gap(8).bg(t.chrome).text_color(t.foreground)
+    .on_size_change((size, cx) => v.resized(size, cx))
     .on_hover((hovered, cx) => { v.hovered = hovered; cx.notify(); });
-  // svg() draws the one-color logo as a vector in the text color; image() rasterized it.
-  const head = h_flex().h(46).flex_none().px(17).gap(10).items_center().bg(t.chrome).text_color(t.foreground)
-    .child(div().id("open-spotify").flex_none().cursor_pointer().hover(h => h.opacity(0.8))
-      .role("button").accessibility_label("Open Spotify").tooltip("Open Spotify")
-      .on_click((_e, cx) => v.openUri(null, cx))
-      .child(svg("mods/spotify-mini/spotify-logo.svg").w(84).h(23)))
-    .child(div().flex_1()).child(playingMark(s.playing, t.dim, t.accent));
-  const info = v_flex().flex_1().min_w(0).gap(5)
-    .child(marquee(v, "player-title", title, 22, t.foreground, { bold: true }));
-  if (subtitle) info.child(track ? marquee(v, "player-artist", subtitle, 14, t.muted) :
-    div().text_size(12).text_color(t.muted).child(subtitle));
-  if (track?.album && track.album !== title) info.child(label(track.album, 11, t.dim).tooltip(track.album));
+  // Full-width square art; clicking it opens Spotify. Controls show over it on hover.
   const sleeve = v.cover ? image(v.cover) : image("mods/spotify-mini/record.svg");
-  const hero = v_flex().flex_none().px(18).py(12).gap(10).bg(t.surface)
-    .child(h_flex().gap(17).items_center().child(sleeve.size(88).flex_none().rounded(4)).child(info));
+  const showControls = v.coverHovered || v.pressed != null || v.desktopAction != null;
+  const { group, like } = controls(v, overArt(t));
+  const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()
+    .cursor_pointer().tooltip(track?.album || "Open Spotify")
+    .on_hover((hovered, cx) => { v.coverHovered = hovered; cx.notify(); })
+    .on_click((_e, cx) => v.openUri(null, cx))
+    .child(sleeve.size_full())
+    .when(showControls, el => el.child(h_flex().absolute().top(0).left(0).size_full().bg("#0000008c")
+      .items_center().justify_center().child(group)
+      .child(div().absolute().top(6).right(6).child(like))));
   // No track: a dimmed empty bar keeps the panel's height stable.
   const timed = track?.duration > 0;
   const position = timed ? v.position() : 0;
   const fraction = timed ? Math.max(0, position / track.duration) : 0;
-  hero.child(h_flex().gap(8).items_center().h(13).when(!timed, el => el.opacity(0.4))
-    .child(label(clock(position), 10, t.muted))
-    .child(div().flex_1().min_w(0).h(3).rounded(2).bg(t.border)
-      .child(div().w(`${fraction * 100}%`).h_full().rounded(2).bg(t.accent)))
-    .child(label(clock(track?.duration), 10, t.muted)));
-  const deck = h_flex().h(62).flex_none().px(18).gap(16).items_center().bg(t.background)
-    .justify_center().child(controls(v, t));
-  root.child(head).child(hero).child(deck);
-  // The sidebar is too narrow for controls and volume side by side.
-  root.child(h_flex().h(30).flex_none().px(18).pb(8).bg(t.background).child(div().flex_1().min_w(0).child(volume(v, t))));
+  const info = h_flex().h(30).flex_none().gap(10).items_end()
+    .child(v_flex().flex_1().min_w(0).gap(6)
+      .child(track ? marquee(v, "player-line", line, 12, t.foreground, { bold: true }) : label(line, 12, t.muted))
+      .child(div().w_full().h(3).rounded(2).bg(t.border).when(!timed, el => el.opacity(0.4))
+        .child(div().w(`${fraction * 100}%`).h_full().rounded(2).bg(t.accent))))
+    .child(div().flex_none().text_size(11).text_color(t.muted).child(timed ? clock(position) : ""));
+  root.child(art).child(info).child(volume(v, t));
   return root
-    // Folded, the pins header sits centered in whatever height the block leaves it.
-    .child(v_flex().flex_1().min_h(0).px(18).py(6).gap(6).when(!v.pinsOpen, el => el.justify_center())
-      .child(h_flex().h(28).items_center().justify_between()
+    .child(v_flex().flex_1().min_h(0).gap(6).when(!v.pinsOpen, el => el.justify_center())
+      .child(h_flex().h(22).flex_none().items_center().justify_between()
         .child(h_flex().id("pins-toggle").gap(6).items_center().cursor_pointer().on_click((_e, cx) => v.togglePins(cx))
-          .child(label(v.pinsOpen ? "▾" : "▸", 12, t.muted)).child(label("Pinned playlists", 14, t.foreground).font_semibold()))
+          .child(label(v.pinsOpen ? "▾" : "▸", 11, t.muted)).child(label("Pinned playlists", 12, t.muted)))
         .when(v.pinsOpen && !v.editing, el => el.child(button(t, "new-pin", "Pin a playlist", cx => v.editPin(cx), { text: "+ Pin" }))))
       .when(v.pinsOpen, el => el.child(pinList(v, t))));
 }
