@@ -18,13 +18,13 @@ import { deviceIcon, deviceName } from "./devices.js";
 /** The terminal font (JetBrains Mono unless the layout or settings pick another). */
 const mono = () => String(settings()?.font_family || "JetBrains Mono");
 /** @param {string} name @param {number} size */
-const icon = (name, size) => svg("mods/spotify-sidebar/" + name + ".svg").size(size).flex_none();
+const icon = (name, size) => svg(`mods/spotify-sidebar/${name}.svg`).size(size).flex_none();
 /** @param {string} text @param {number} size @param {Color} color */
 const label = (text, size, color) => div().min_w(0).truncate().text_size(size).text_color(color).child(text);
 // A key as Herdr's own labels write it ("ctrl-cmd-p": "⌃⌘P"). `mac` is the view's: the local OS.
 /** @param {string} command @param {ReturnType<typeof keys>} bindings @param {boolean} mac */
 function globalChord(command, bindings, mac) {
-  const key = bindings.find(binding => binding.section === "global" && binding.action === "spotify-sidebar." + command);
+  const key = bindings.find(binding => binding.section === "global" && binding.action === `spotify-sidebar.${command}`);
   return key ? formatShortcut(key.keys, mac) : undefined;
 }
 
@@ -34,24 +34,24 @@ function globalChord(command, bindings, mac) {
 function marquee(v, id, text, size, color, { bold = false } = {}) {
   let m = v.marquees.get(id);
   if (!m || m.text !== text) {
-    if (m) m.motion = null;
+    if (m) { m.motion = null; }
     m = { text, generation: (m?.generation ?? 0) + 1 };
     v.marquees.set(id, m);
   }
-  const key = id + "-" + m.generation;
+  const key = `${id}-${m.generation}`;
   /** @param {"natural" | "clip"} part */
   const measure = part => (/** @type {import("gpui-kit").Size} */ bounds, /** @type {Context} */ cx) => {
-    if (v.marquees.get(id) !== m || bounds.width === m[part]) return;
+    if (v.marquees.get(id) !== m || bounds.width === m[part]) { return; }
     m[part] = bounds.width;
     cx.notify();
   };
   const distance = scrollDistance(m.natural, m.clip, Number(settings()?.zoom) || 1);
-  const line = div().id(key + "-text").flex_none().relative().whitespace_nowrap()
+  const line = div().id(`${key}-text`).flex_none().relative().whitespace_nowrap()
     .text_size(size).text_color(color).when(bold, el => el.font_semibold())
     .on_size_change(measure("natural")).child(text);
   // Scroll only while the pointer is over the player.
-  if (distance > 1 && v.hovered) line.loop("left", { from: 0, to: -distance, period: Math.max(5200, distance * 150), easing: "linear" });
-  return h_flex().id(key + "-clip").w_full().min_w(0).overflow_hidden()
+  if (distance > 1 && v.hovered) { line.loop("left", { from: 0, to: -distance, period: Math.max(5200, distance * 150), easing: "linear" }); }
+  return h_flex().id(`${key}-clip`).w_full().min_w(0).overflow_hidden()
     .on_size_change(measure("clip")).child(line);
 }
 
@@ -63,13 +63,13 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
   let el = h_flex().id(id).h(size).flex_none().items_center().justify_center().rounded(primary ? size / 2 : 5)
     .text_size(12).gap(6).text_color(primary ? t.accent_foreground : t.foreground)
     .role("button").accessibility_label(title);
-  if (tooltip) el = el.tooltip(title);
+  if (tooltip) { el = el.tooltip(title); }
   el = text ? el.px(8) : el.w(size);
-  if (primary) el = el.bg(t.accent);
-  else if (pressed) el = el.bg(t.hover);
-  if (glyph) el = el.child(icon(glyph, size >= 36 ? 19 : 14));
-  if (text) el = el.child(text);
-  if (disabled) return el.opacity(0.4);
+  if (primary) { el = el.bg(t.accent); }
+  else if (pressed) { el = el.bg(t.hover); }
+  if (glyph) { el = el.child(icon(glyph, size >= 36 ? 19 : 14).when(glyph === "spinner", s => s.text_color(t.working).spin(900))); }
+  if (text) { el = el.child(text); }
+  if (disabled) { return el.opacity(0.4); }
   return el.cursor_pointer().hover(s => primary ? s.opacity(0.85) : s.bg(t.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
 }
@@ -78,7 +78,8 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
 // icons never move and moving between them can't slide one out from under the pointer.
 /** @param {Mini} v @param {Theme} t @param {"playlists" | "search" | "device"} id @param {string} glyph @param {string} text @param {() => void} action */
 function toolButton(v, t, id, glyph, text, action) {
-  return button(t, id, text, action, { glyph, size: 22,
+  // A popup opening under the pointer swallows the toolbar's hover-out, so clear the name on click.
+  return button(t, id, text, cx => { v.toolHovered = null; cx.notify(); action(); }, { glyph, size: 22,
     disabled: Boolean(v.player.signin), tooltip: false })
     .on_hover((hovered, cx) => { if (hovered && v.toolHovered !== id) { v.toolHovered = id; cx.notify(); } });
 }
@@ -96,7 +97,7 @@ function controls(v, t) {
     const key = globalChord(cmd, bindings, v.mac);
     // A click belongs to the glyph that was drawn, even if a poll changed the model since.
     let action = cmd;
-    if (cmd === "toggle") action = s.running && s.playing ? "pause" : "play";
+    if (cmd === "toggle") { action = s.running && s.playing ? "pause" : "play"; }
     return button(on ? { ...t, foreground: ON } : t, cmd, key ? `${tip} (${key})` : tip, cx => v.control(action, cx), {
       glyph, disabled, pressed: v.pressed === cmd, size, primary: cmd === "toggle",
     });
@@ -128,7 +129,7 @@ function volume(v, t) {
         .child(SliderThumb.new(v.volume).id("volume-thumb").size(10).rounded(5).bg(t.muted).ml(-5).mt(-4))))
     : h_flex().h(16).w_full().items_center().child(div().w_full().h(3).rounded(2).bg(t.border));
   return h_flex().id("volume").gap(10).items_center().h(20).when(!on, el => el.opacity(0.4))
-    .tooltip(on ? "Volume " + level + "%" : "Volume")
+    .tooltip(on ? `Volume ${level}%` : "Volume")
     .child(div().text_color(t.muted).child(icon("volume", 13)))
     .child(div().flex_1().min_w(0).child(slider));
 }
@@ -136,11 +137,15 @@ function volume(v, t) {
 /** @param {number | undefined} seconds */
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds || 0));
-  return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-/** Height of Up next: its label and three 20px rows. main.js sizes the docked panel with it. */
-export const UP_NEXT_HEIGHT = 14 + 1 + 3 * 21;
+/**
+ * Height of Up next: its label and one 20px row per queued song (at least one, for "Nothing queued").
+ * 0 with nothing playing: the section is left out. main.js sizes the docked panel with it.
+ * @param {Mini} v
+ */
+export const upNextHeight = v => v.player.track ? 14 + 1 + Math.max(1, v.queue.length) * 21 : 0;
 
 // Controls drawn over the art: white on a dark scrim, whatever the theme.
 /** @param {Theme} t @returns {Theme} */
@@ -155,7 +160,7 @@ export function panel(v, t) {
   const line = track ? [title, subtitle].filter(Boolean).join(" — ") : subtitle || title;
   const root = v_flex().id("spotify-panel").size_full().min_h(0).px(10).pt(10).gap(8).bg(t.chrome).text_color(t.foreground)
     .on_size_change((size, cx) => v.resized(size, cx))
-    .on_hover((hovered, cx) => { v.hovered = hovered; if (hovered) v.wakeOnHover(); cx.notify(); });
+    .on_hover((hovered, cx) => { v.hovered = hovered; if (hovered) { v.wakeOnHover();  }cx.notify(); });
   // Full-width square art; clicking it opens Spotify (or settings, signed out). Controls show over it on hover.
   const sleeve = v.cover ? image(v.cover) : image("mods/spotify-sidebar/record.svg");
   const showControls = v.coverHovered || v.pressed != null;
@@ -179,7 +184,7 @@ export function panel(v, t) {
   // A 12px hit area around the 3px bar; a click seeks to that point.
   const bar = div().id("seek").w_full().h(12).flex().items_center().when(timed && s.running, el => el.cursor_pointer()
     .on_mouse_down("left", (e, cx) => {
-      if (!e.local_position || !e.bounds?.width) return;
+      if (!e.local_position || !e.bounds?.width) { return; }
       v.control("seek", cx, Math.min(1, Math.max(0, e.local_position.x / e.bounds.width)) * track.duration);
     }))
     .child(div().w_full().h(3).rounded(2).bg(t.border).when(!timed, el => el.opacity(0.4))
@@ -194,24 +199,29 @@ export function panel(v, t) {
       .child(div().flex_none().pb(1).text_size(11).font_family(mono()).text_color(t.muted).child(timed ? clock(position) : "")))
     // Always 14px, so the panel's height doesn't jump between tracks.
     .child(div().h(14).child(context ? label(`from ${context}`, 11, t.dim) : ""));
-  root.child(art).child(info).child(volume(v, t)).child(upNext(v, t));
+  root.child(art).child(info).child(volume(v, t)).when(Boolean(s.track), el => el.child(upNext(v, t)));
   // The toolbar: Playlists, Search and device icons, then the hovered one's name.
   /** @param {boolean} hovered @param {Context} cx */
   const leave = (hovered, cx) => { if (!hovered && v.toolHovered) { v.toolHovered = null; cx.notify(); } };
   const d = s.device;
   const names = { playlists: "Playlists", search: "Search", device: d ? deviceName(d) : "No active device" };
+  // Moving to this computer or connecting a LAN device can take several seconds (starting the app,
+  // waiting for the device): say so.
+  const moving = v.pressed === "this-computer" || v.pressed === "connect";
+  const movingText = v.pressed === "connect" ? `Connecting ${v.connecting}…` : "Moving to this computer…";
   return root.child(h_flex().h(22).flex_none().gap(6).items_center()
     .child(h_flex().id("tools").gap(2).items_center().on_hover(leave)
       .child(toolButton(v, t, "playlists", "playlist", names.playlists, () => openPlaylists(s.context)))
       .child(toolButton(v, t, "search", "search", names.search, () => openSearch()))
-      .child(toolButton(v, t, "device", deviceIcon(d?.type ?? "Computer"), names.device, () => v.openDevices())))
-    .when(Boolean(v.toolHovered), el => el.child(label(names[v.toolHovered], 12, t.foreground))));
+      .child(toolButton(v, t, "device", moving ? "spinner" : deviceIcon(d?.type ?? "Computer"), names.device, () => v.openDevices())))
+    .when(moving, el => el.child(label(movingText, 12, t.muted)))
+    .when(!moving && Boolean(v.toolHovered), el => el.child(label(names[v.toolHovered], 12, t.foreground))));
 }
 
-// The next three tracks. Always three rows tall, so the panel's height doesn't change.
+// The next tracks, up to three; the panel shrinks to fit them.
 /** @param {Mini} v @param {Theme} t */
 function upNext(v, t) {
-  const box = v_flex().h(UP_NEXT_HEIGHT).flex_none().gap(1)
+  const box = v_flex().h(upNextHeight(v)).flex_none().gap(1)
     .child(div().h(14).text_size(11).text_color(t.dim).child("Up next"));
   v.queue.forEach((q, i) => {
     box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).items_center().rounded(4).cursor_pointer()
@@ -219,6 +229,6 @@ function upNext(v, t) {
       .on_click((_e, cx) => v.control("skip", cx, i + 1))
       .child(label([q.title, q.artist].filter(Boolean).join(" — "), 12, t.muted)));
   });
-  if (!v.queue.length) box.child(label(v.player.track ? "Nothing queued" : "", 12, t.dim));
+  if (!v.queue.length) { box.child(label("Nothing queued", 12, t.dim)); }
   return box;
 }

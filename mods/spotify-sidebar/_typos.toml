@@ -1,0 +1,3 @@
+# UPnP (Sonos's local control protocol) splits into "U", "Pn", "P"; "Pn" isn't a typo here.
+[default.extend-words]
+Pn = "Pn"

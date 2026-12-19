@@ -1,7 +1,10 @@
 // Sends one command to the Spotify desktop app, which passes it on to the device it controls.
-// Used only while a restricted device (Sonos) plays: the Web API refuses those.
-// osascript -l JavaScript desktop.jxa <command> [value] [track]  →  prints "ok" or "closed"
+// Used while a restricted device (Sonos) plays, since the Web API refuses those, and to pick a
+// device in the app's device menu (connect), since only Spotify's apps can log a device in.
+// osascript -l JavaScript desktop.jxa <command> [value] [track]
+//   →  "ok", "closed"; connect also "notlisted", "noaccess" or "noui"
 ObjC.import("AppKit");
+ObjC.import("ApplicationServices");
 
 function run(argv) {
   const [command, value, track] = argv;
@@ -27,7 +30,17 @@ function run(argv) {
     case "seek": app.playerPosition = Math.max(0, Number(value)); break;
     case "shuffle": app.shuffling = value === "true"; break;
     case "repeat": app.repeating = value === "true"; break;
+    case "hide": break;
+    case "connect": return connect(spotify, value);
     default: throw new Error("Unknown command: " + command);
+  }
+  // hide: Spotify was just launched to play in the background, but a cold start shows (and may
+  // activate) its window, sometimes only after signing in. Hide it whenever it shows for 10 s.
+  if (command === "hide") {
+    for (let i = 0; i < 100; i++) {
+      delay(0.1);
+      if (!spotify.hidden) spotify.hide;
+    }
   }
   // play track puts Spotify's window on top without activating it (the front app stays front, so
   // handing the front back does nothing). Unless Spotify was the app in use, hide it like ⌘H, and
@@ -39,4 +52,81 @@ function run(argv) {
     }
   }
   return "ok";
+}
+
+// ---- connect: the device menu, through the Accessibility API ------------------------------------
+// Spotify's web UI is in the accessibility tree only when the app runs with
+// --force-renderer-accessibility, and it doesn't respond while hidden (tested: presses do nothing),
+// so a hidden app is shown without activating it (the front app stays in front) and hidden again.
+
+/** One AX attribute, or null. */
+function attr(el, name) {
+  const ref = Ref();
+  return $.AXUIElementCopyAttributeValue(el, $(name), ref) === 0 ? ref[0] : null;
+}
+function str(value) {
+  try { return value ? ObjC.unwrap(ObjC.castRefToObject(value)) : ""; } catch (e) { return ""; }
+}
+const label = el => str(attr(el, "AXTitle")) || str(attr(el, "AXDescription"));
+const role = el => str(attr(el, "AXRole"));
+
+/** The first element under `root`, breadth first, that passes `test`. */
+function find(root, test) {
+  let level = [root];
+  while (level.length) {
+    const next = [];
+    for (const el of level) {
+      const kids = attr(el, "AXChildren");
+      if (!kids) continue;
+      const list = ObjC.castRefToObject(kids);
+      for (let i = 0; i < Number(list.count); i++) {
+        const kid = list.objectAtIndex(i);
+        if (test(kid)) return kid;
+        next.push(kid);
+      }
+    }
+    level = next;
+  }
+  return null;
+}
+
+const press = el => $.AXUIElementPerformAction(el, $("AXPress"));
+
+/** Picks the device named exactly `name` in the app's "Connect to a device" panel. */
+function connect(spotify, name) {
+  if (!$.AXIsProcessTrusted()) return "noaccess";
+  const wasHidden = spotify.hidden;
+  if (wasHidden) spotify.unhide;
+  try {
+    // Just after a cold start, or just unhidden, the window and its web UI take a few seconds to
+    // reach the accessibility tree (tested: an immediate look finds nothing), so wait up to 15 s.
+    const app = $.AXUIElementCreateApplication(spotify.processIdentifier);
+    let win = null, toggle = null, tries = 0;
+    // Deadlines, not counts: a search that finds nothing walks the whole tree (~5,500 elements, ~1 s).
+    for (const end = Date.now() + 15000; !toggle && Date.now() < end; ) {
+      if (tries++) delay(0.5);
+      const windows = attr(app, "AXWindows");
+      win = windows && Number(ObjC.castRefToObject(windows).count) ? ObjC.castRefToObject(windows).objectAtIndex(0) : null;
+      toggle = win && find(win, el => label(el) === "Connect to a device");
+    }
+    if (!toggle) return "noui";
+    const panel = () => find(win, el => role(el) === "AXHeading" && str(attr(el, "AXTitle")) === "Connect");
+    if (!panel()) press(toggle);
+    // Rows fill in as the app finds devices. Exact names only: "Family Room" must not pick
+    // "Family Room speaker" (a Cast speaker, listed as "Family Room speaker Google Cast").
+    let row = null;
+    for (const end = Date.now() + 10000; !row && Date.now() < end; ) {
+      delay(0.5);
+      row = find(win, el => role(el) === "AXButton" && label(el) === name);
+    }
+    if (row) press(row);
+    delay(0.5);
+    // The toggle closes it (the panel has several "Close" buttons in reach). Find it again: the UI
+    // re-renders while devices load, and a press on the old element does nothing.
+    const again = panel() && find(win, el => label(el) === "Connect to a device");
+    if (again) press(again);
+    return row ? "ok" : "notlisted";
+  } finally {
+    if (wasHidden) spotify.hide;
+  }
 }

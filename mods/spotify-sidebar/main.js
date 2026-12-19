@@ -1,17 +1,19 @@
+// biome-ignore-all lint/style/useNodejsImportProtocol: Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
 import { View } from "gpui-kit";
 import { SliderState } from "gpui-base";
 import { appHome, checking, exec, nextCommand, notify, openOverlay, props, run, settings, shared, theme, window } from "herdr";
 import * as fs from "fs/promises";
-// ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only the bare "os" ("node:os" fails to load).
-import { platform } from "os";
+// ast-grep-ignore: enforce-node-protocol-js -- Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
+import { platform } from "os"; // pi-lens-ignore: enforce-node-protocol-js
 import { coverAsset } from "./display.js";
-import { UP_NEXT_HEIGHT, panel } from "./views.js";
+import { upNextHeight, panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
-import { devicesState, devicesView, loadComputerNames } from "./devices.js";
+import { CONNECT_KEY, devicesState, devicesView, isThisComputer, loadComputerNames, transfer } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
 import { openSearch, searchState, searchView } from "./search.js";
 import { api } from "./web.js";
 import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
+import { SONOS_COMMANDS, sonos } from "./sonos.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("./views.js").Theme} Theme */
@@ -20,6 +22,8 @@ import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
 const MOD = "spotify-sidebar";
 /** @param {unknown} e */
 const message = e => String(e instanceof Error ? e.message : e);
+// These need a device that's already playing something.
+const NEEDS_PLAYBACK = new Set(["previous", "next", "volume", "seek", "shuffle", "repeat", "pause"]);
 const transportKeys = ["toggle", "play", "pause", "previous", "next", "louder", "quieter", "like", "shuffle", "repeat"];
 
 // Album art: the API gives an i.scdn.co URL, but fetch() here reads text only, so curl saves the image.
@@ -27,10 +31,11 @@ const transportKeys = ["toggle", "play", "pause", "previous", "next", "louder", 
 /** @param {string} url @param {string} file */
 async function downloadCover(url, file) {
   const r = await exec("curl", ["-fsSL", "--max-time", "15", "-o", file, url], { timeout: 20000 });
-  if (r.code !== 0) throw new Error("Artwork unavailable.");
+  if (r.code !== 0) { throw new Error("Artwork unavailable."); }
   const dir = file.slice(0, file.lastIndexOf("/"));
-  for (const name of await fs.readdir(dir))
-    if (/^[a-f0-9]{40}\.jpg$/.test(name) && dir + "/" + name !== file) await fs.unlink(dir + "/" + name);
+  for (const name of await fs.readdir(dir)) {
+    if (/^[a-f0-9]{40}\.jpg$/.test(name) && `${dir}/${name}` !== file) { await fs.unlink(`${dir}/${name}`); }
+  }
 }
 
 /**
@@ -40,11 +45,59 @@ async function downloadCover(url, file) {
  * @param {string | number | boolean} [value] @param {string} [track] With play-uri: the track to start the context at.
  */
 async function desktop(command, value, track) {
-  const r = await exec("osascript", ["-l", "JavaScript", appHome() + "/mods/" + MOD + "/desktop.jxa", command,
+  const r = await exec("osascript", ["-l", "JavaScript", `${appHome()}/mods/${MOD}/desktop.jxa`, command,
     ...(value === undefined ? [] : [String(value)]), ...(track ? [track] : [])], { timeout: 30000 });
-  if (r.code !== 0) throw new Error(/-1743/.test(r.stderr) ? "Allow Herdr to control Spotify in Privacy & Security → Automation."
-    : r.stderr.trim() || "The Spotify app did not answer.");
-  if (r.stdout.trim() === "closed") throw new Error("Open the Spotify app: it's what controls this device.");
+  if (r.code !== 0) { throw new Error(/-1743/.test(r.stderr) ? "Allow Herdr to control Spotify in Privacy & Security → Automation."
+    : r.stderr.trim() || "The Spotify app did not answer."); }
+  const out = r.stdout.trim();
+  if (out === "closed") { throw new Error("Open the Spotify app: it's what controls this device."); }
+  return out;
+}
+
+// Puts Spotify's web UI (the device menu) in the accessibility tree, for desktop.jxa connect.
+const AX_FLAG = "--force-renderer-accessibility";
+
+/** The running desktop app's command line, or null when it isn't running. */
+async function desktopArgs() {
+  const r = await exec("pgrep", ["-x", "Spotify"]);
+  const pid = r.code === 0 ? r.stdout.trim().split("\n")[0] : "";
+  if (!pid) { return null; }
+  const ps = await exec("ps", ["-o", "args=", "-p", pid]);
+  return ps.stdout;
+}
+
+/** What desktop.jxa connect's answers mean, for the ones that aren't "ok". @param {string} name */
+const connectFailures = name => /** @type {Record<string, string>} */ ({
+  noaccess: "Allow Herdr in System Settings → Privacy & Security → Accessibility, then pick the device again.",
+  noui: "The Spotify app's device menu isn't reachable. Quit Spotify and pick the device again.",
+  notlisted: `The Spotify app doesn't list ${name} right now. Pick it in the app's device menu.`,
+});
+
+/**
+ * Runs one command on a restricted device: over the LAN when it's a Sonos room and the command is one
+ * UPnP can do, else through the desktop app.
+ * @param {string} device The device's name. @param {string} command @param {string | number | boolean} [value] @param {string} [track]
+ */
+async function restrictedSend(device, command, value, track) {
+  if (SONOS_COMMANDS.has(command) && await sonos(device, command, value)) { return; }
+  await desktop(command, value, track);
+}
+
+/**
+ * Launches the desktop app in the background and waits up to 20 s for `find` to see its device.
+ * @template T @param {Context} cx @param {() => Promise<T | null>} find @returns {Promise<T | null>}
+ */
+async function launchDesktop(cx, find) {
+  await exec("open", ["-g", "-j", "-b", "com.spotify.client", "--args", AX_FLAG]);
+  // A cold start shows its window anyway: hide it in the background (that runs for 10 s; don't wait).
+  desktop("hide").catch(() => { /* Only cosmetic. */ });
+  /** @type {T | null} */
+  let device = null;
+  for (let i = 0; i < 40 && !device; i++) {
+    await cx.sleep(500);
+    device = await find();
+  }
+  return device;
 }
 
 /** @param {unknown} e */
@@ -61,7 +114,9 @@ export default class SpotifySidebar extends View {
     if (view === "search") { this.search = searchState(cx); return; }
     // block: the layout block id the docked player resizes to fit.
     /** @type {string | undefined} */
-    this.dock = (/** @type {{ block?: string } | null} */ (props()) ?? {}).block;
+    this.dock = (props())?.block;
+    /** @type {number | undefined} The last height asked of the docked block. */
+    this.dockPx = undefined;
     const localOS = platform();
     this.mac = localOS === "darwin" || localOS === "macos";
     /** @type {Player} */
@@ -91,6 +146,8 @@ export default class SpotifySidebar extends View {
     this.coverRetry = 0;
     this.hovered = false;
     this.coverHovered = false;
+    /** @type {string} The device a connect request is picking in the desktop app. */
+    this.connecting = "";
     /** @type {"playlists" | "search" | "device" | null} The toolbar button showing its name. */
     this.toolHovered = null;
     /** @type {number} The panel's width in px at zoom 1; the art is a full-width square. */
@@ -104,52 +161,47 @@ export default class SpotifySidebar extends View {
     this.volume = SliderState.new({ min: 0, max: 100, step: 1, value: 0 });
     this.volume.on("change", (v, cx) => { this.dragVolume = Number(v); cx.notify(); });
     this.volume.on("release", (v, cx) => { this.dragVolume = null; this.control("volume", cx, Number(v)); });
-    if (checking()) return;
-    if (!this.mac) return;
+    if (checking()) { return; }
+    if (!this.mac) { return; }
     cx.spawn(async cx => {
-      for (;;) {
-        const command = await nextCommand();
-        if (command === "settings") openSettings();
-        else if (command === "playlists") openPlaylists(this.player.context);
-        else if (command === "search") openSearch();
-        // From the Playlists dialog: the playlist it left in PLAY_KEY.
-        else if (command === "play-picked") {
-          const picked = /** @type {{ uri?: string, track?: string } | undefined} */ (shared(PLAY_KEY));
-          if (picked?.uri) this.control("play-uri", cx, picked.uri, picked.track);
-        }
-        // A track added to the queue in the Search dialog: read Up next again.
-        else if (command === "queue-changed") { this.queueFor = null; await this.refresh(cx); }
-        // Sign-in changed or a device was picked: read the player now rather than at the next poll.
-        else if (command === "refresh") await this.refresh(cx);
-        else if (transportKeys.includes(command)) this.control(command, cx);
-      }
+      for (;;) { await this.onCommand(await nextCommand(), cx); }
     });
-    cx.spawn(async cx => {
-      await loadComputerNames();
-      await this.refresh(cx);
-      // Ticks every second without calling Spotify; reads the player when a poll is due, when Herdr
-      // becomes the active window, or when the pointer reached the panel (wake).
-      let wasActive = window()?.active !== false;
-      for (;;) {
-        await cx.sleep(1000);
-        const active = window()?.active !== false;
-        const focused = active && !wasActive;
-        wasActive = active;
-        if (window()?.visible === false) continue;
-        if (focused || this.wake || Date.now() - this.lastRead >= this.pollDelay()) {
-          this.wake = false;
-          await this.refresh(cx);
-        }
+    cx.spawn(cx => this.poll(cx));
+    cx.spawn(cx => this.tick(cx));
+  }
+
+  /**
+   * Reads the player when a poll is due, when Herdr becomes the active window, or when the pointer
+   * reached the panel (wake). Ticks every second without calling Spotify.
+   * @param {Context} cx
+   */
+  async poll(cx) {
+    await loadComputerNames();
+    await this.refresh(cx);
+    let wasActive = window()?.active !== false;
+    for (;;) {
+      await cx.sleep(1000);
+      const active = window()?.active !== false;
+      const focused = active && !wasActive;
+      wasActive = active;
+      if (window()?.visible === false) { continue; }
+      if (focused || this.wake || Date.now() - this.lastRead >= this.pollDelay()) {
+        this.wake = false;
+        await this.refresh(cx);
       }
-    });
-    // Redraw just after the displayed second rolls over, so the time advances by exactly one.
-    cx.spawn(async cx => {
-      for (;;) {
-        if (!this.clock?.playing || window()?.visible === false) { await cx.sleep(1000); continue; }
-        await cx.sleep(Math.ceil((1 - this.position() % 1) * 1000) + 20);
-        cx.notify();
-      }
-    });
+    }
+  }
+
+  /**
+   * Redraws just after the displayed second rolls over, so the time advances by exactly one.
+   * @param {Context} cx
+   */
+  async tick(cx) {
+    for (;;) {
+      if (!this.clock?.playing || window()?.visible === false) { await cx.sleep(1000); continue; }
+      await cx.sleep(Math.ceil((1 - this.position() % 1) * 1000) + 20);
+      cx.notify();
+    }
   }
 
   /**
@@ -157,23 +209,23 @@ export default class SpotifySidebar extends View {
    * just after the playing track should end, so the next one shows at once rather than at the next poll.
    */
   pollDelay() {
-    if (this.player.signin) return 30000;
-    if (this.player.error) return 10000;
+    if (this.player.signin) { return 30000; }
+    if (this.player.error) { return 10000; }
     // Paused or no device: only changes made elsewhere (a phone, the Spotify app) can show up, and
     // focus/hover read those anyway. Spotify doesn't publish its quota, so stay frugal.
-    if (!this.clock?.playing) return 30000;
+    if (!this.clock?.playing) { return 30000; }
     return Math.min(5000, Math.max(0, (this.clock.duration - this.position()) * 1000) + 600);
   }
 
   // The pointer reached the panel: read the player at the next tick unless it was just read.
   wakeOnHover() {
-    if (Date.now() - this.lastRead > 3000) this.wake = true;
+    if (Date.now() - this.lastRead > 3000) { this.wake = true; }
   }
 
   /** The playing track's position in seconds, from the panel's clock. */
   position() {
     const c = this.clock;
-    if (!c) return 0;
+    if (!c) { return 0; }
     return Math.min(c.duration, c.position + (c.playing ? (Date.now() - c.at) / 1000 : 0));
   }
 
@@ -187,7 +239,7 @@ export default class SpotifySidebar extends View {
     if (!t?.duration) { this.clock = null; return; }
     const c = this.clock;
     const reported = t.position ?? 0;
-    if (c && c.id === t.id && c.playing === playing && Math.abs(this.position() - (reported + (playing ? (Date.now() - at) / 1000 : 0))) <= 1.5) return;
+    if (c && c.id === t.id && c.playing === playing && Math.abs(this.position() - (reported + (playing ? (Date.now() - at) / 1000 : 0))) <= 1.5) { return; }
     this.clock = { id: t.id, duration: t.duration, position: reported, at, playing };
   }
 
@@ -201,30 +253,31 @@ export default class SpotifySidebar extends View {
     try { state = toPlayer(await api(cx, "GET", "/me/player", { query: { additional_types: "episode" } })); }
     catch (e) { state = { error: message(e), signin: isKind(e, "signin") }; }
     // A press while this was in flight wins over what Spotify said before it.
-    if (this.sending || revision !== this.revision) return;
+    if (this.sending || revision !== this.revision) { return; }
     const observed = Math.round((started + Date.now()) / 2);
     // Keep showing the last track through a transient error.
-    if (state.error && !state.signin && this.player.track) state = { ...this.player, error: state.error };
+    if (state.error && !state.signin && this.player.track) { state = { ...this.player, error: state.error }; }
     this.player = { ...state, observed };
     this.syncClock(this.player, observed);
-    if (this.dragVolume == null) this.volume.set_value(state.volume ?? 0);
+    if (this.dragVolume == null) { this.volume.set_value(state.volume ?? 0); }
     this.loadCover(cx, state.track?.art);
     this.loadLiked(cx, state.track?.id);
     this.loadContext(cx, state.context);
     this.loadQueue(cx, state);
+    this.fitDock();
     cx.notify();
   }
 
   /** @param {Context} cx @param {string | undefined} url */
   loadCover(cx, url) {
     const path = coverAsset(url);
-    if (path === this.coverRequest && (this.cover || Date.now() < this.coverRetry)) return;
+    if (path === this.coverRequest && (this.cover || Date.now() < this.coverRetry)) { return; }
     this.coverRequest = path;
     this.cover = null;
-    if (!path) return;
+    if (!path) { return; }
     this.coverRetry = Date.now() + 60000;
     cx.spawn(async cx => {
-      const file = appHome() + "/" + path;
+      const file = `${appHome()}/${path}`;
       try {
         if (!await fs.exists(file)) {
           await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
@@ -241,7 +294,7 @@ export default class SpotifySidebar extends View {
   // Asked once per track; the heart and Like/Unlike presses keep it current after that.
   /** @param {Context} cx @param {string | undefined} uri */
   loadLiked(cx, uri) {
-    if (!uri || this.liked.has(uri) || !/^spotify:(track|episode):/.test(uri)) return;
+    if (!uri || this.liked.has(uri) || !/^spotify:(track|episode):/.test(uri)) { return; }
     this.liked.set(uri, null);
     cx.spawn(async cx => {
       try { this.liked.set(uri, Boolean((await api(cx, "GET", "/me/library/contains", { query: { uris: uri } }))?.[0])); }
@@ -253,10 +306,10 @@ export default class SpotifySidebar extends View {
   /** @param {Context} cx @param {string | undefined} uri */
   loadContext(cx, uri) {
     const id = playlistOf(uri);
-    if (!id || this.contexts.has(uri)) return;
+    if (!id || this.contexts.has(uri)) { return; }
     this.contexts.set(uri, "");
     cx.spawn(async cx => {
-      try { this.contexts.set(uri, (await api(cx, "GET", "/playlists/" + id, { query: { fields: "name" } }))?.name ?? ""); }
+      try { this.contexts.set(uri, (await api(cx, "GET", `/playlists/${id}`, { query: { fields: "name" } }))?.name ?? ""); }
       catch { /* Liked Songs and other private collections have no readable name: show none. */ }
       cx.notify();
     });
@@ -266,18 +319,19 @@ export default class SpotifySidebar extends View {
   /** @param {Context} cx @param {Player} state */
   loadQueue(cx, state) {
     const key = state.track ? `${state.track.id}|${state.context ?? ""}|${state.shuffle}` : null;
-    if (key === this.queueFor) return;
+    if (key === this.queueFor) { return; }
     this.queueFor = key;
     if (!key) { this.queue = []; return; }
     cx.spawn(async cx => {
       try {
         const items = (await api(cx, "GET", "/me/player/queue"))?.queue ?? [];
-        if (this.queueFor !== key) return;
+        if (this.queueFor !== key) { return; }
         this.queue = items.slice(0, 3).map((/** @type {any} */ q) => ({
           uri: q.uri, title: q.name,
           artist: q.artists?.map((/** @type {{ name: string }} */ a) => a.name).join(", ") || q.show?.name || "",
         }));
       } catch { this.queueFor = null; /* Try again at the next poll. */ }
+      this.fitDock();
       cx.notify();
     });
   }
@@ -285,153 +339,179 @@ export default class SpotifySidebar extends View {
   /** What playback started from, for the line under the track: a playlist's name or the album. */
   contextName() {
     const s = this.player, uri = s.context;
-    if (!uri) return "";
-    if (uri.startsWith("spotify:album:")) return s.track?.album ?? "";
+    if (!uri) { return ""; }
+    if (uri.startsWith("spotify:album:")) { return s.track?.album ?? ""; }
     return this.contexts.get(uri) ?? "";
   }
 
   /**
-   * Queues a Web API command. `value`: the volume level, seek seconds, playlist URI or device id.
+   * Handles a mod command: a key binding, or a dialog asking the panel to act.
+   * @param {string} command @param {Context} cx
+   */
+  async onCommand(command, cx) {
+    switch (command) {
+      case "settings": openSettings(); break;
+      case "playlists": openPlaylists(this.player.context); break;
+      case "search": openSearch(); break;
+      // From the Playlists dialog: the playlist it left in PLAY_KEY.
+      case "play-picked": {
+        const picked = /** @type {{ uri?: string, track?: string } | undefined} */ (shared(PLAY_KEY));
+        if (picked?.uri) { this.control("play-uri", cx, picked.uri, picked.track); }
+        break;
+      }
+      // A track added to the queue in the Search dialog: read Up next again.
+      case "queue-changed": this.queueFor = null; await this.refresh(cx); break;
+      // Sign-in changed or a device was picked: read the player now rather than at the next poll.
+      case "refresh": await this.refresh(cx); break;
+      // From the device picker: it can't wait for the app itself (the popup closes when Spotify starts).
+      case "this-computer": this.control(command, cx); break;
+      // From the device picker: a device on the LAN that isn't on the account, by name.
+      case "connect": {
+        const picked = /** @type {{ name?: string } | undefined} */ (shared(CONNECT_KEY));
+        if (picked?.name) { this.control("connect", cx, picked.name); }
+        break;
+      }
+      default: if (transportKeys.includes(command)) { this.control(command, cx); }
+    }
+  }
+
+  /**
+   * Queues a command. `value`: the volume level, seek seconds, Up next rows to skip, or playlist URI.
    * `track`, with play-uri: start the context (album, playlist) at this track.
    * @param {string} command @param {Context} cx @param {string | number} [value] @param {string} [track]
    */
   control(command, cx, value, track) {
-    if (!this.mac) return;
+    if (!this.mac) { return; }
+    if (this.player.signin) { openSettings(); return; }
+    const [name, arg] = this.resolve(command, value);
+    const request = this.request(name, arg, track);
+    if (!request) { return; }
+    this.revision++;
+    // Slider releases and repeated volume keys replace an unsent level; every other press keeps its place.
+    if (name === "volume" && this.requests.at(-1)?.command === "volume") { this.requests.pop(); }
+    this.requests.push(request);
+    cx.notify();
+    this.drain(cx);
+  }
+
+  /**
+   * What a key-style command does now: louder/quieter set a volume, toggle plays or pauses.
+   * @param {string} command @param {string | number} [value] @returns {[string, (string | number)?]}
+   */
+  resolve(command, value) {
     const s = this.player;
-    if (s.signin) { openSettings(); return; }
     if (command === "louder" || command === "quieter") {
       // Snap to even levels, so every press moves exactly 2% even from an odd level.
       const base = 2 * Math.round((s.volume ?? 0) / 2);
-      value = Math.max(0, Math.min(100, base + (command === "louder" ? 2 : -2)));
-      command = "volume";
+      return ["volume", Math.max(0, Math.min(100, base + (command === "louder" ? 2 : -2)))];
     }
-    if (command === "toggle") command = s.running && s.playing ? "pause" : "play";
-    // These need a device that's already playing something.
-    if (["previous", "next", "volume", "seek", "shuffle", "repeat", "pause"].includes(command) && !s.running) return;
-    if (command === "volume" && s.device && !s.device.supportsVolume) return;
-    /** @type {(cx: Context) => Promise<unknown>} */
-    let send;
-    /** @type {[string, (string | number | boolean)?, string?] | null} The same command for the desktop app, used while a restricted device plays. */
-    let script = null;
-    const restricted = Boolean(s.device?.restricted);
-    let button = command;
-    switch (command) {
-      case "play":
-      case "play-uri": {
-        /** @type {{ context_uri: string, offset?: { uri: string } } | undefined} */
-        const body = command === "play-uri" ? { context_uri: String(value), ...(track ? { offset: { uri: track } } : {}) } : undefined;
-        button = command === "play" ? "toggle" : command;
-        send = cx => this.play(cx, body);
-        script = body ? ["play-uri", body.context_uri, track] : ["play"];
-        this.optimistic({ playing: true });
-        break;
-      }
-      case "pause":
-        button = "toggle";
-        send = cx => api(cx, "PUT", "/me/player/pause");
-        script = ["pause"];
-        this.optimistic({ playing: false });
-        break;
-      case "next":
-      case "previous":
-        send = cx => api(cx, "POST", "/me/player/" + command);
-        script = [command];
-        break;
-      case "volume": {
-        const level = Math.round(Number(value));
-        send = cx => api(cx, "PUT", "/me/player/volume", { query: { volume_percent: String(level) } });
-        script = ["volume", level];
-        this.player = { ...s, volume: level };
-        this.volume.set_value(level);
-        break;
-      }
-      case "seek": {
-        const seconds = Math.max(0, Number(value));
-        send = cx => api(cx, "PUT", "/me/player/seek", { query: { position_ms: String(Math.round(seconds * 1000)) } });
-        script = ["seek", seconds.toFixed(1)];
-        if (this.clock) this.clock = { ...this.clock, position: seconds, at: Date.now() };
-        break;
-      }
-      case "shuffle": {
-        const on = !s.shuffle;
-        send = cx => api(cx, "PUT", "/me/player/shuffle", { query: { state: String(on) } });
-        script = ["shuffle", on];
-        this.player = { ...s, shuffle: on };
-        break;
-      }
-      case "repeat": {
-        // The desktop app's repeat is on/off only, so a restricted device skips "this track".
-        let mode = nextRepeat(s.repeat);
-        if (restricted && mode === "track") mode = "off";
-        send = cx => api(cx, "PUT", "/me/player/repeat", { query: { state: mode } });
-        script = ["repeat", mode !== "off"];
-        this.player = { ...s, repeat: mode };
-        break;
-      }
-      case "like": {
-        const uri = s.track?.id;
-        const liked = uri ? this.liked.get(uri) : null;
-        if (!uri || liked == null) return;
-        send = cx => api(cx, liked ? "DELETE" : "PUT", "/me/library", { query: { uris: uri } });
-        this.liked.set(uri, !liked);
-        break;
-      }
-      case "skip": {
-        // Up next: there's no "jump to queue item" call, so press Next that many times.
-        const times = Math.max(1, Math.min(20, Math.round(Number(value))));
-        send = async cx => { for (let i = 0; i < times; i++) await api(cx, "POST", "/me/player/next"); };
-        script = null;
-        if (restricted) send = async () => { for (let i = 0; i < times; i++) await desktop("next"); };
-        break;
-      }
-      case "device":
-        send = cx => api(cx, "PUT", "/me/player", { body: { device_ids: [String(value)] } });
-        break;
-      default: return;
-    }
-    if (restricted && script) {
-      const [op, arg, arg2] = script;
-      send = () => desktop(op, arg, arg2);
-    }
-    this.revision++;
-    // Slider releases and repeated volume keys replace an unsent level; every other press keeps its place.
-    if (command === "volume" && this.requests.at(-1)?.command === "volume") this.requests.pop();
-    this.requests.push({ command, button, send });
-    cx.notify();
-    this.drain(cx);
+    if (command === "toggle") { return [s.running && s.playing ? "pause" : "play", value]; }
+    return [command, value];
+  }
+
+  /**
+   * The request for a command, routed to the desktop app or the Sonos while a restricted device
+   * plays; null when it can't be sent now.
+   * @param {string} command @param {string | number} [value] @param {string} [track]
+   * @returns {import("./spotify").Request | null}
+   */
+  request(command, value, track) {
+    const s = this.player;
+    if (NEEDS_PLAYBACK.has(command) && !s.running) { return null; }
+    if (command === "volume" && s.device && !s.device.supportsVolume) { return null; }
+    const built = this.build(command, value, track);
+    if (!built) { return null; }
+    const { button = command, script } = built;
+    const device = restrictedName(this);
+    const send = device !== null && script ? () => restrictedSend(device, ...script) : built.send;
+    return { command, button, send };
+  }
+
+  /**
+   * A command's Web API call and the same command for a restricted device (`script`, sent with
+   * restrictedSend), after showing its effect at once. Null for an unknown command or nothing to do.
+   * @param {string} command @param {string | number} [value] @param {string} [track] @returns {Built | null}
+   */
+  build(command, value, track) {
+    return Object.hasOwn(BUILDERS, command) ? BUILDERS[command](this, value, track) : null;
   }
 
   // Shows a play/pause press at once; freezes or starts the clock from where it is.
   /** @param {{ playing: boolean }} change */
   optimistic({ playing }) {
     this.player = { ...this.player, playing };
-    if (this.clock) this.clock = { ...this.clock, position: this.position(), at: Date.now(), playing };
+    if (this.clock) { this.clock = { ...this.clock, position: this.position(), at: Date.now(), playing }; }
   }
 
   /**
    * Plays (or starts `body.context_uri`). With no active device, starts on one: the desktop app
    * here is launched hidden when no device is online at all.
-   * @param {Context} cx @param {{ context_uri: string, offset?: { uri: string } } | undefined} body
+   * @param {Context} cx @param {{ context_uri: string, offset?: { uri: string } }} [body]
    */
   async play(cx, body) {
-    try { return await api(cx, "PUT", "/me/player/play", body ? { body } : {}); }
-    catch (e) { if (!isKind(e, "nodevice")) throw e; }
+    try { return await api(cx, "PUT", "/me/player/play", { body }); }
+    catch (e) { if (!isKind(e, "nodevice")) { throw e;  }}
     const devices = async () => (await api(cx, "GET", "/me/player/devices"))?.devices ?? [];
     let device = pickDevice(await devices());
-    if (!device) {
-      await exec("open", ["-g", "-j", "-b", "com.spotify.client"]);
-      for (let i = 0; i < 20 && !device; i++) {
-        await cx.sleep(500);
-        device = pickDevice(await devices());
-      }
+    if (!device) { device = await launchDesktop(cx, () => devices().then(pickDevice)); }
+    if (!device) { throw new Error("No Spotify device is online. Open Spotify somewhere and try again."); }
+    // A device that just came online drops a play the same way it drops a transfer: make it active first.
+    await transfer(cx, device.id);
+    return api(cx, "PUT", "/me/player/play", { query: { device_id: device.id }, body });
+  }
+
+  /**
+   * Picks a LAN device that isn't on the account in the desktop app's device menu (only Spotify's
+   * apps can log a device in), then waits until Spotify reports it as the active device.
+   * @param {Context} cx @param {string} name
+   */
+  async connectViaApp(cx, name) {
+    await this.accessibleDesktop(cx, name);
+    const result = await desktop("connect", name);
+    if (result !== "ok") { throw new Error(connectFailures(name)[result] ?? `The Spotify app answered "${result}".`); }
+    for (let i = 0; i < 15; i++) {
+      await cx.sleep(1000);
+      const now = await api(cx, "GET", "/me/player");
+      if (now?.device?.name?.toLowerCase() === name.toLowerCase()) { return; }
     }
-    if (!device) throw new Error("No Spotify device is online. Open Spotify somewhere and try again.");
-    return api(cx, "PUT", "/me/player/play", { query: { device_id: device.id }, ...(body ? { body } : {}) });
+    throw new Error(`The Spotify app picked ${name}, but Spotify doesn't report it playing there. Try again.`);
+  }
+
+  /**
+   * Makes sure the desktop app runs with AX_FLAG: starts it, or restarts one started without it
+   * (by hand, or before this version) unless it's playing here.
+   * @param {Context} cx @param {string} name The device being connected, for the error.
+   */
+  async accessibleDesktop(cx, name) {
+    const args = await desktopArgs();
+    if (args?.includes(AX_FLAG)) { return; }
+    if (args !== null) {
+      if (this.player.playing && this.player.device && isThisComputer(this.player.device)) {
+        throw new Error(`Quit the Spotify app, then pick ${name} again: the sidebar restarts it so it can use its device menu.`);
+      }
+      await exec("osascript", ["-e", 'quit app id "com.spotify.client"']);
+      for (let i = 0; i < 20 && await desktopArgs() !== null; i++) { await cx.sleep(500); }
+    }
+    await exec("open", ["-g", "-j", "-b", "com.spotify.client", "--args", AX_FLAG]);
+    // Hide the cold start's window, and let the UI load before using it (connect unhides it briefly).
+    await desktop("hide");
+  }
+
+  /**
+   * Moves playback to this Mac. It's only a device while the desktop app runs, so start that first.
+   * @param {Context} cx
+   */
+  async toThisComputer(cx) {
+    /** @returns {Promise<{ id: string, name: string, type: string } | null>} */
+    const find = async () => ((await api(cx, "GET", "/me/player/devices"))?.devices ?? []).find(isThisComputer) ?? null;
+    const device = await find() ?? await launchDesktop(cx, find);
+    if (!device) { throw new Error("Spotify started, but this computer didn't come online. Try again."); }
+    await transfer(cx, device.id);
   }
 
   /** @param {Context} cx */
   drain(cx) {
-    if (this.sending) return;
+    if (this.sending) { return; }
     this.sending = true;
     cx.spawn(async cx => {
       while (this.requests.length) {
@@ -441,9 +521,9 @@ export default class SpotifySidebar extends View {
         try { await request.send(cx); }
         catch (e) {
           // Undo a heart that didn't stick; a poll corrects everything else.
-          if (request.command === "like" && this.player.track) this.liked.delete(this.player.track.id);
-          if (isKind(e, "signin")) openSettings();
-          else notify({ title: "Spotify", body: message(e), level: "warning" });
+          if (request.command === "like" && this.player.track) { this.liked.delete(this.player.track.id); }
+          if (isKind(e, "signin")) { openSettings(); }
+          else { notify({ title: "Spotify", body: message(e), level: "warning" }); }
         }
       }
       this.pressed = null;
@@ -458,17 +538,17 @@ export default class SpotifySidebar extends View {
 
   /** Opens the device picker under the pointer. */
   openDevices() {
-    openOverlay({ mod: MOD, kind: "popup", props: { view: "devices", current: this.player.device ?? null }, width: 260, height: 240 });
+    openOverlay({ mod: MOD, kind: "popup", props: { view: "devices", current: this.player.device ?? null }, width: 280, height: 340 });
   }
 
   /** @param {string | null} uri @param {Context} cx */
   openUri(uri, cx) {
-    if (!this.mac) return;
+    if (!this.mac) { return; }
     cx.spawn(async () => {
       try {
         // No URI: Launch Services opens or reopens the app like a Dock click.
         const result = await exec("open", ["-b", "com.spotify.client", ...(uri ? [uri] : [])]);
-        if (result.code !== 0) throw new Error("Could not open the Spotify desktop app.");
+        if (result.code !== 0) { throw new Error("Could not open the Spotify desktop app."); }
       } catch (e) { notify({ title: "Spotify", body: message(e), level: "warning" }); }
     });
   }
@@ -481,25 +561,103 @@ export default class SpotifySidebar extends View {
   /** @param {{ width: number }} size Window px. @param {Context} cx */
   resized(size, cx) {
     const width = Math.round(size.width / (Number(settings()?.zoom) || 1));
-    if (width === this.width) return;
+    if (width === this.width) { return; }
     this.width = width;
     this.fitDock();
     cx.notify();
   }
 
-  // The docked block's height follows the square art.
+  // The docked block's height follows the square art and Up next (left out, with its 8px gap, when empty).
   fitDock() {
-    if (this.dock && this.width) run("layout.resize", { id: this.dock, px: this.coverSize() + 152 + UP_NEXT_HEIGHT });
+    if (!this.dock || !this.width) { return; }
+    const next = upNextHeight(this);
+    const px = this.coverSize() + 144 + (next && next + 8);
+    if (px !== this.dockPx) { this.dockPx = px; run("layout.resize", { id: this.dock, px }); }
   }
 
   /** @param {Context} cx */
   render(cx) {
     // herdr.d.ts types theme() loosely; its values are #rrggbb colors.
     const t = /** @type {Theme} */ (theme());
-    if (this.settings) return settingsView(this.settings, t, cx);
-    if (this.devices) return devicesView(this.devices, t, cx);
-    if (this.playlists) return playlistsView(this.playlists, t);
-    if (this.search) return searchView(this.search, t);
+    if (this.settings) { return settingsView(this.settings, t, cx); }
+    if (this.devices) { return devicesView(this.devices, t, cx); }
+    if (this.playlists) { return playlistsView(this.playlists, t); }
+    if (this.search) { return searchView(this.search, t); }
     return panel(this, t);
   }
 }
+
+/**
+ * @typedef {{ send: (cx: Context) => Promise<unknown>, button?: string, script?: [string, (string | number | boolean)?, string?] }} Built
+ * @typedef {(v: SpotifySidebar, value?: string | number, track?: string) => Built | null} Builder
+ */
+
+/** The restricted device's name while one plays, else null. @param {SpotifySidebar} v */
+const restrictedName = v => v.player.device?.restricted ? v.player.device.name : null;
+
+/** @type {Record<string, Builder>} One per command; each shows its effect at once. */
+const BUILDERS = {
+  play(v) {
+    v.optimistic({ playing: true });
+    return { button: "toggle", send: cx => v.play(cx), script: ["play"] };
+  },
+  "play-uri"(v, value, track) {
+    /** @type {{ context_uri: string, offset?: { uri: string } }} */
+    const body = { context_uri: String(value) };
+    if (track) { body.offset = { uri: track }; }
+    v.optimistic({ playing: true });
+    return { send: cx => v.play(cx, body), script: ["play-uri", body.context_uri, track] };
+  },
+  pause(v) {
+    v.optimistic({ playing: false });
+    return { button: "toggle", send: cx => api(cx, "PUT", "/me/player/pause"), script: ["pause"] };
+  },
+  next: () => ({ send: cx => api(cx, "POST", "/me/player/next"), script: ["next"] }),
+  previous: () => ({ send: cx => api(cx, "POST", "/me/player/previous"), script: ["previous"] }),
+  volume(v, value) {
+    const level = Math.round(Number(value));
+    v.player = { ...v.player, volume: level };
+    v.volume.set_value(level);
+    return { send: cx => api(cx, "PUT", "/me/player/volume", { query: { volume_percent: String(level) } }), script: ["volume", level] };
+  },
+  seek(v, value) {
+    const seconds = Math.max(0, Number(value));
+    if (v.clock) { v.clock = { ...v.clock, position: seconds, at: Date.now() }; }
+    return {
+      send: cx => api(cx, "PUT", "/me/player/seek", { query: { position_ms: String(Math.round(seconds * 1000)) } }),
+      script: ["seek", seconds.toFixed(1)],
+    };
+  },
+  shuffle(v) {
+    const on = !v.player.shuffle;
+    v.player = { ...v.player, shuffle: on };
+    return { send: cx => api(cx, "PUT", "/me/player/shuffle", { query: { state: String(on) } }), script: ["shuffle", on] };
+  },
+  repeat(v) {
+    // The desktop app's repeat is on/off only, so a restricted device skips "this track".
+    let mode = nextRepeat(v.player.repeat);
+    if (restrictedName(v) !== null && mode === "track") { mode = "off"; }
+    v.player = { ...v.player, repeat: mode };
+    return { send: cx => api(cx, "PUT", "/me/player/repeat", { query: { state: mode } }), script: ["repeat", mode !== "off"] };
+  },
+  like(v) {
+    const uri = v.player.track?.id;
+    const liked = uri ? v.liked.get(uri) : null;
+    if (!uri || liked == null) { return null; }
+    v.liked.set(uri, !liked);
+    return { send: cx => api(cx, liked ? "DELETE" : "PUT", "/me/library", { query: { uris: uri } }) };
+  },
+  skip(v, value) {
+    // Up next: there's no "jump to queue item" call, so press Next that many times.
+    const times = Math.max(1, Math.min(20, Math.round(Number(value))));
+    const device = restrictedName(v);
+    /** @param {Context} cx */
+    const next = cx => device === null ? api(cx, "POST", "/me/player/next") : restrictedSend(device, "next");
+    return { send: async cx => { for (let i = 0; i < times; i++) { await next(cx); } } };
+  },
+  "this-computer": v => ({ send: cx => v.toThisComputer(cx) }),
+  connect(v, value) {
+    v.connecting = String(value);
+    return { send: cx => v.connectViaApp(cx, String(value)) };
+  },
+};
