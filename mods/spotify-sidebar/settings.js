@@ -3,12 +3,13 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, closeOverlay, notify, openOverlay, props, readTextFile, shared, writeTextFile } from "herdr";
 import { AUTH_KEY, REDIRECT_URI, api, configFile, readConfig, signIn, signOut, signedIn, validClientId } from "./web.js";
+// biome-ignore lint/style/useNodejsImportProtocol: Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
 import * as fs from "fs/promises";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
 
-const directory = () => appHome() + "/data/spotify-sidebar";
+const directory = () => `${appHome()}/data/spotify-sidebar`;
 /** @param {unknown} e */
 const message = e => String(e instanceof Error ? e.message : e);
 
@@ -39,7 +40,7 @@ export function settingsState(cx) {
   cx.spawn(async cx => {
     try {
       const id = readConfig(await readTextFile(configFile())).client_id;
-      if (typeof id === "string" && validClientId(id) && !s.field.value()) s.field.set_value(id);
+      if (typeof id === "string" && validClientId(id) && !s.field.value()) { s.field.set_value(id); }
     } catch (e) { s.error = message(e); }
     cx.notify();
   });
@@ -51,14 +52,14 @@ async function writeClientId(id) {
   await fs.mkdir(directory(), { recursive: true });
   const text = await readTextFile(configFile());
   const config = readConfig(text);
-  if (config.client_id === id) return;
-  await writeTextFile(configFile(), JSON.stringify({ ...config, client_id: id }, null, 2) + "\n", text);
+  if (config.client_id === id) { return; }
+  await writeTextFile(configFile(), `${JSON.stringify({ ...config, client_id: id }, null, 2)}\n`, text);
 }
 
 /** @param {ReturnType<typeof settingsState>} s @param {Context} cx @returns {string | null} The valid ID, or null after showing why not. */
 function fieldId(s, cx) {
   const id = s.field.value().trim();
-  if (validClientId(id)) return id;
+  if (validClientId(id)) { return id; }
   s.error = "A Client ID is 32 letters and digits (0–9, a–f).";
   cx.notify();
   return null;
@@ -67,7 +68,7 @@ function fieldId(s, cx) {
 /** @param {ReturnType<typeof settingsState>} s @param {Context} cx */
 function saveSettings(s, cx) {
   const id = fieldId(s, cx);
-  if (!id || s.saving) return;
+  if (!id || s.saving) { return; }
   s.saving = true;
   s.error = "";
   cx.notify();
@@ -100,7 +101,7 @@ function readAccount(s, cx) {
 /** @param {ReturnType<typeof settingsState>} s @param {Context} cx @param {boolean} open */
 function startSignIn(s, cx, open) {
   const id = fieldId(s, cx);
-  if (!id || s.account === "waiting") return;
+  if (!id || s.account === "waiting") { return; }
   s.account = "waiting";
   s.error = "";
   cx.notify();
@@ -109,7 +110,7 @@ function startSignIn(s, cx, open) {
       await writeClientId(id);
       await signIn(cx, { open, onUrl: url => {
         s.link = url;
-        if (!open) copyLink(s, cx);
+        if (!open) { copyLink(s, cx); }
         cx.notify();
       } });
       // The render guard skips a waiting dialog, so read the new account here.
@@ -140,10 +141,10 @@ function button(t, id, text, action, primary = false) {
 function account(s, t) {
   const row = h_flex().gap(8).items_center();
   const status = (/** @type {string} */ text) => div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(text);
-  if (s.account === "in") return row.child(status(s.name ? "Signed in as " + s.name : "Signed in"))
-    .child(button(t, "sign-out", "Sign out", cx => { cx.spawn(async () => { await signOut(); }); }));
-  if (s.account === "waiting") return row.child(status("Finish signing in in your browser…"))
-    .when(Boolean(s.link), el => el.child(button(t, "copy-link", "Copy link", cx => copyLink(s, cx))));
+  if (s.account === "in") { return row.child(status(s.name ? `Signed in as ${s.name}` : "Signed in"))
+    .child(button(t, "sign-out", "Sign out", cx => { cx.spawn(async () => { await signOut(); }); })); }
+  if (s.account === "waiting") { return row.child(status("Finish signing in in your browser…"))
+    .when(Boolean(s.link), el => el.child(button(t, "copy-link", "Copy link", cx => copyLink(s, cx)))); }
   return row.child(status(s.account === "out" ? "Not signed in" : "Checking…"))
     .child(button(t, "copy-sign-in", "Copy link", cx => startSignIn(s, cx, false)))
     .child(button(t, "sign-in", "Sign in", cx => startSignIn(s, cx, true), true));

@@ -1,16 +1,17 @@
+// biome-ignore-all lint/style/useNodejsImportProtocol: Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
 // Spotify Web API: PKCE sign-in, tokens in the macOS Keychain, and one request helper.
 // Session state is module scope on purpose: every copy of the mod (panel, dialogs) shares one sign-in.
 import { appHome, exec, readTextFile, run, setShared } from "herdr";
-// ast-grep-ignore: enforce-node-protocol-js -- this runtime resolves only bare built-in names.
-import { createHash, randomBytes } from "crypto";
+// ast-grep-ignore: enforce-node-protocol-js -- Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
+import { createHash, randomBytes } from "crypto"; // pi-lens-ignore: enforce-node-protocol-js
 // ast-grep-ignore: enforce-node-protocol-js -- as above.
-import { Buffer } from "buffer";
+import { Buffer } from "buffer"; // pi-lens-ignore: enforce-node-protocol-js
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {{ clientId: string, access: string, refresh: string, expires: number }} Session */
 
 export const REDIRECT_URI = "http://127.0.0.1:43117/callback";
-export const configFile = () => appHome() + "/data/spotify-sidebar/config.json";
+export const configFile = () => `${appHome()}/data/spotify-sidebar/config.json`;
 // Bumped on sign-in/out so every copy re-renders; never holds a token.
 export const AUTH_KEY = "spotify-sidebar.auth";
 const KEYCHAIN = "herdr-spotify-sidebar";
@@ -47,17 +48,17 @@ export const validClientId = id => /^[0-9a-f]{32}$/i.test(id);
 
 /** @param {string | null} text @returns {Record<string, unknown>} */
 export function readConfig(text) {
-  if (text === null) return {};
+  if (text === null) { return {}; }
   let config;
   try { config = JSON.parse(text); }
   catch { throw new Error("config.json is not valid JSON."); }
-  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config.json is not a JSON object.");
+  if (!config || typeof config !== "object" || Array.isArray(config)) { throw new Error("config.json is not a JSON object."); }
   return config;
 }
 
 async function clientId() {
   const id = readConfig(await readTextFile(configFile())).client_id;
-  if (typeof id !== "string" || !validClientId(id)) throw new SpotifyError("signin", "Add your Client ID in Spotify settings.");
+  if (typeof id !== "string" || !validClientId(id)) { throw new SpotifyError("signin", "Add your Client ID in Spotify settings."); }
   return id;
 }
 
@@ -73,7 +74,7 @@ const base64url = bytes => Buffer.from(bytes).toString("base64").replace(/\+/g, 
 /** @param {string} id @returns {Promise<Session | null>} */
 async function loadSession(id) {
   const r = await exec("security", ["find-generic-password", "-s", KEYCHAIN, "-a", id, "-w"]);
-  if (r.code !== 0) return null;
+  if (r.code !== 0) { return null; }
   try {
     const s = JSON.parse(r.stdout.trim());
     return s.refresh ? { clientId: id, access: s.access, refresh: s.refresh, expires: s.expires } : null;
@@ -84,14 +85,14 @@ async function loadSession(id) {
 async function saveSession(s) {
   const json = JSON.stringify({ access: s.access, refresh: s.refresh, expires: s.expires });
   const r = await exec("security", ["add-generic-password", "-U", "-s", KEYCHAIN, "-a", s.clientId, "-w", json]);
-  if (r.code !== 0) throw new Error("Could not save the Spotify sign-in to the Keychain.");
+  if (r.code !== 0) { throw new Error("Could not save the Spotify sign-in to the Keychain."); }
   session = s;
 }
 
 async function forget() {
   let id = session?.clientId;
-  if (!id) try { id = await clientId(); } catch { id = null; }
-  if (id) await exec("security", ["delete-generic-password", "-s", KEYCHAIN, "-a", id]);
+  if (!id) { try { id = await clientId(); } catch { id = null; } }
+  if (id) { await exec("security", ["delete-generic-password", "-s", KEYCHAIN, "-a", id]); }
   session = null;
 }
 
@@ -108,7 +109,7 @@ export async function signedIn() {
 
 /** @param {Record<string, string>} form @param {string} id @param {string} [oldRefresh] */
 async function token(form, id, oldRefresh) {
-  const r = await fetch(ACCOUNTS + "/api/token", {
+  const r = await fetch(`${ACCOUNTS}/api/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ ...form, client_id: id }).toString(),
@@ -119,7 +120,7 @@ async function token(form, id, oldRefresh) {
   if (!r.ok || !body.access_token) {
     // invalid_grant: the refresh token was revoked or expired; only a new sign-in helps.
     if (r.status === 400) { await forget(); authChanged(); }
-    throw new SpotifyError("signin", "Sign in to Spotify again" + (body.error_description ? " (" + body.error_description + ")." : "."), r.status);
+    throw new SpotifyError("signin", `Sign in to Spotify again${body.error_description ? ` (${body.error_description}).` : "."}`, r.status);
   }
   await saveSession({
     clientId: id,
@@ -132,12 +133,13 @@ async function token(form, id, oldRefresh) {
 
 /** @param {boolean} [force] Refresh even if the access token looks valid (after a 401). */
 async function accessToken(force = false) {
-  if (!await signedIn()) throw new SpotifyError("signin", "Sign in to Spotify in Spotify settings.");
-  if (!force && session.expires - Date.now() > 60000) return session.access;
+  if (!await signedIn()) { throw new SpotifyError("signin", "Sign in to Spotify in Spotify settings."); }
+  if (!force && session.expires - Date.now() > 60000) { return session.access; }
   const s = session;
   refreshing ??= token({ grant_type: "refresh_token", refresh_token: s.refresh }, s.clientId, s.refresh)
     .finally(() => { refreshing = null; });
-  return (await refreshing).access;
+  const fresh = await refreshing;
+  return fresh.access;
 }
 
 // ---- Sign-in --------------------------------------------------------------------------------
@@ -169,20 +171,23 @@ export async function signIn(cx, { open, onUrl }) {
   const state = base64url(randomBytes(16));
   const listening = exec("sh", ["-c", LISTEN], { timeout: 300000 });
   await cx.sleep(300);
-  const url = ACCOUNTS + "/authorize?" + new URLSearchParams({
+  const url = `${ACCOUNTS}/authorize?${new URLSearchParams({
     client_id: id, response_type: "code", redirect_uri: REDIRECT_URI, state,
     code_challenge_method: "S256", code_challenge: challenge, scope: SCOPES.join(" "),
-  }).toString();
+  }).toString()}`;
   onUrl(url);
-  if (open && (await exec("open", [url])).code !== 0) throw new Error("Could not open the browser to sign in. Use Copy link.");
+  if (open) {
+    const opened = await exec("open", [url]);
+    if (opened.code !== 0) { throw new Error("Could not open the browser to sign in. Use Copy link."); }
+  }
   let r;
   try { r = await listening; }
   catch { throw new Error("Sign-in timed out. Try again."); }
-  if (r.code !== 0) throw new Error("Could not listen on 127.0.0.1:43117" + (r.stderr.trim() ? ": " + r.stderr.trim() : "."));
+  if (r.code !== 0) { throw new Error(`Could not listen on 127.0.0.1:43117${r.stderr.trim() ? `: ${r.stderr.trim()}` : "."}`); }
   const query = new URLSearchParams((r.stdout.trim().split(" ")[1] ?? "").split("?")[1] ?? "");
-  if (query.get("state") !== state) throw new Error("Sign-in answer did not match this request. Try again.");
+  if (query.get("state") !== state) { throw new Error("Sign-in answer did not match this request. Try again."); }
   const error = query.get("error");
-  if (error) throw new Error(error === "access_denied" ? "Spotify sign-in was declined." : "Spotify sign-in failed: " + error);
+  if (error) { throw new Error(error === "access_denied" ? "Spotify sign-in was declined." : `Spotify sign-in failed: ${error}`); }
   await token({ grant_type: "authorization_code", code: query.get("code") ?? "", redirect_uri: REDIRECT_URI, code_verifier: verifier }, id);
   quotaExceeded = false;
   authChanged();
@@ -199,16 +204,17 @@ export async function signOut() {
 function failure(status, error) {
   const reason = error?.reason, text = error?.message;
   if (status === 403) {
-    if (reason === "PREMIUM_REQUIRED") return new SpotifyError("forbidden", "Controlling playback needs Spotify Premium.", status);
-    if (text) return new SpotifyError("forbidden", `Spotify refused (403): ${text}${reason ? ` [${reason}]` : ""}`, status);
+    if (reason === "PREMIUM_REQUIRED") { return new SpotifyError("forbidden", "Controlling playback needs Spotify Premium.", status); }
+    if (text) { return new SpotifyError("forbidden", `Spotify refused (403): ${text}${reason ? ` [${reason}]` : ""}`, status); }
     return new SpotifyError("forbidden", "Spotify refused (403). Check that your account is on the app's User Management list, " +
       "the app owner has Premium, and you signed in after the latest update (new permissions).", status);
   }
-  if (status === 404 && (reason === "NO_ACTIVE_DEVICE" || /device/i.test(text ?? "")))
+  if (status === 404 && (reason === "NO_ACTIVE_DEVICE" || /device/i.test(text ?? ""))) {
     return new SpotifyError("nodevice", "No active Spotify device. Open Spotify or pick a device.", status);
-  if (status === 429) return new SpotifyError("rate", "Spotify is rate limiting requests. Try again shortly.", status);
-  if (status >= 500) return new SpotifyError("http", "Spotify is having trouble (" + status + "). Try again shortly.", status);
-  return new SpotifyError("http", text ? "Spotify: " + text : "Spotify returned " + status + ".", status);
+  }
+  if (status === 429) { return new SpotifyError("rate", "Spotify is rate limiting requests. Try again shortly.", status); }
+  if (status >= 500) { return new SpotifyError("http", `Spotify is having trouble (${status}). Try again shortly.`, status); }
+  return new SpotifyError("http", text ? `Spotify: ${text}` : `Spotify returned ${status}.`, status);
 }
 
 /**
@@ -218,33 +224,41 @@ function failure(status, error) {
  * @returns {Promise<any>}
  */
 export async function api(cx, method, path, { query, body } = {}) {
-  if (quotaExceeded) throw new SpotifyError("quota", "Spotify's request quota for this app is used up. Reload the mod later to try again.", 429);
-  const url = API + path + (query ? "?" + new URLSearchParams(query).toString() : "");
+  if (quotaExceeded) { throw quotaError(); }
+  const url = API + path + (query ? `?${new URLSearchParams(query).toString()}` : "");
   // A 401 gets one forced token refresh and retry.
-  let refreshed = false, unauthorized = false;
+  let force = false, refreshed = false;
   for (let attempt = 0; ; attempt++) {
-    const force = unauthorized && !refreshed;
-    if (force) refreshed = true;
-    const r = await fetch(url, {
-      method,
-      headers: { Authorization: "Bearer " + await accessToken(force), ...(body ? { "Content-Type": "application/json" } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+    const r = await send(url, method, body, force);
+    force = false;
     const text = await r.text();
-    if (r.ok) {
-      // Some player commands answer 200 with a non-JSON body; nothing in it is needed.
-      try { return text ? JSON.parse(text) : null; } catch { return null; }
-    }
-    let error;
-    try { error = JSON.parse(text).error; } catch { error = null; }
-    if (r.status === 401 && !refreshed) { unauthorized = true; continue; }
+    // Some player commands answer 200 with a non-JSON body; nothing in it is needed.
+    if (r.ok) { return parseJson(text); }
+    if (r.status === 401 && !refreshed) { refreshed = force = true; continue; }
     if (r.status === 401) { await forget(); authChanged(); throw new SpotifyError("signin", "Sign in to Spotify again.", 401); }
-    if (r.status === 429 && (error?.reason === "QUOTA_EXCEEDED" || /quota/i.test(text))) {
-      quotaExceeded = true;
-      throw new SpotifyError("quota", "Spotify's request quota for this app is used up. Reload the mod later to try again.", 429);
-    }
+    if (r.status === 429 && /quota/i.test(text)) { quotaExceeded = true; throw quotaError(); }
     // shortcut: fetch() exposes no headers, so Retry-After is unreadable; back off 2s, 4s, 8s instead.
     if (r.status === 429 && attempt < 3) { await cx.sleep(2000 * 2 ** attempt); continue; }
-    throw failure(r.status, error);
+    throw failure(r.status, parseJson(text)?.error);
   }
 }
+
+/** @param {string} url @param {string} method @param {unknown} body @param {boolean} force */
+async function send(url, method, body, force) {
+  /** @type {Record<string, string>} */
+  const headers = { Authorization: `Bearer ${await accessToken(force)}` };
+  /** @type {RequestInit} */
+  const init = { method, headers };
+  if (body) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  return fetch(url, init);
+}
+
+/** The JSON in a response body, or null for an empty or non-JSON one. @param {string} text @returns {any} */
+function parseJson(text) {
+  try { return text ? JSON.parse(text) : null; } catch { return null; }
+}
+
+const quotaError = () => new SpotifyError("quota", "Spotify's request quota for this app is used up. Reload the mod later to try again.", 429);

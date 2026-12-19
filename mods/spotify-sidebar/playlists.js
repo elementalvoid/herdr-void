@@ -41,9 +41,9 @@ export function playlistsState(cx) {
     filter: InputState.new({ placeholder: "Filter playlists" }),
   };
   s.filter.on("change", (_e, cx) => cx.notify());
-  s.filter.on("submit", (_e, cx) => { const first = visible(s)[0]; if (first) play(first); cx.notify(); });
+  s.filter.on("submit", (_e, cx) => { const first = visible(s)[0]; if (first) { play(first);  }cx.notify(); });
   s.filter.focus();
-  if (cache && Date.now() - cache.at < FRESH_MS) return s;
+  if (cache && Date.now() - cache.at < FRESH_MS) { return s; }
   cx.spawn(async cx => {
     try {
       /** @type {Playlist[]} */
@@ -51,7 +51,7 @@ export function playlistsState(cx) {
       for (let page = 0; page < PAGES; page++) {
         const r = await api(cx, "GET", "/me/playlists", { query: { limit: "50", offset: String(page * 50) } });
         list.push(...(r?.items ?? []).filter(Boolean).map(toPlaylist));
-        if (!r?.next) break;
+        if (!r?.next) { break; }
       }
       cache = { list, at: Date.now() };
       s.list = list;
@@ -98,9 +98,9 @@ export function playlistsView(s, t) {
         .child(div().truncate().text_size(11).text_color(t.muted)
           .child([p.owner, p.total == null ? "" : `${p.total} tracks`].filter(Boolean).join(" · ")))));
   }
-  if (s.list === null) list.child(div().px(6).text_size(12).text_color(t.muted).child("Loading playlists…"));
-  else if (!shown.length && !s.error) list.child(div().px(6).text_size(12).text_color(t.muted)
-    .child(s.list.length ? "No playlist matches." : "You have no playlists yet."));
+  if (s.list === null) { list.child(div().px(6).text_size(12).text_color(t.muted).child("Loading playlists…")); }
+  else if (!shown.length && !s.error) { list.child(div().px(6).text_size(12).text_color(t.muted)
+    .child(s.list.length ? "No playlist matches." : "You have no playlists yet.")); }
   return v_flex().id("spotify-playlists").size_full().min_h(0).p(14).gap(10).bg(t.popover).text_color(t.foreground)
     .child(h_flex().items_center().gap(10)
       .child(div().flex_1().text_size(15).font_semibold().child("Playlists"))
