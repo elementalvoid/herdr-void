@@ -49,9 +49,11 @@ export function searchState(_cx) {
     generation: 0,
     /** @type {Set<string>} Tracks added to the queue from this dialog. */
     queued: new Set(),
+    /** @type {Set<string>} Result tracks saved in Liked Songs. */
+    liked: new Set(),
   };
   s.field.on("change", (_e, cx) => search(s, cx));
-  s.field.on("submit", (_e, cx) => { if (s.results[0]) play(s.results[0]); cx.notify(); });
+  s.field.on("submit", (_e, cx) => { if (s.results[0]) { play(s.results[0]);  }cx.notify(); });
   s.field.focus();
   return s;
 }
@@ -66,19 +68,30 @@ function search(s, cx) {
   cx.spawn(async cx => {
     // Wait for typing to pause: each search costs a request.
     await cx.sleep(DEBOUNCE_MS);
-    if (generation !== s.generation) return;
+    if (generation !== s.generation) { return; }
     try {
       const r = await api(cx, "GET", "/search", { query: { q, type: "track,album,playlist", limit: LIMIT } });
-      if (generation !== s.generation) return;
+      if (generation !== s.generation) { return; }
       s.results = toResults(r);
       s.error = "";
+      s.liked = await likedOf(cx, s.results.filter(x => x.kind === "track").map(x => x.uri));
+      if (generation !== s.generation) { return; }
     } catch (e) {
-      if (generation !== s.generation) return;
+      if (generation !== s.generation) { return; }
       s.error = message(e);
     }
     s.searching = false;
     cx.notify();
   });
+}
+
+/** Which of these track URIs are in Liked Songs; none when the check fails. @param {Context} cx @param {string[]} uris */
+async function likedOf(cx, uris) {
+  if (!uris.length) { return new Set(); }
+  try {
+    const r = await api(cx, "GET", "/me/library/contains", { query: { uris: uris.join(",") } });
+    return new Set(uris.filter((_u, i) => r?.[i]));
+  } catch { return new Set(); }
 }
 
 /** A song starts within its album, so playback carries on from it. @param {Result} r */
@@ -124,6 +137,8 @@ export function searchView(s, t) {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).text_color(t.foreground).child(r.name))
         .child(div().truncate().text_size(11).text_color(t.muted).child(r.detail)))
+      .when(s.liked.has(r.uri), el => el.child(svg("mods/spotify-sidebar/like-filled.svg").size(14).flex_none()
+        .text_color(t.accent)))
       .when(r.kind === "track", el => el.child(h_flex().id(`q-${r.uri}`).h(24).px(8).flex_none().items_center().rounded(5)
         .text_size(11).text_color(queued ? t.accent : t.muted).tooltip(queued ? "Added to the queue" : "Add to the queue")
         .when(!queued, b => b.cursor_pointer().hover(h => h.bg(t.raised).text_color(t.foreground))
@@ -131,8 +146,11 @@ export function searchView(s, t) {
         .child(queued ? "Queued" : "+ Queue"))));
   }
   const q = s.field.value().trim();
-  if (!s.results.length && !s.error) list.child(div().px(6).pt(8).text_size(12).text_color(t.muted)
-    .child(q ? (s.searching ? "Searching…" : "Nothing found.") : "Type to search Spotify."));
+  if (!s.results.length && !s.error) {
+    let hint = "Type to search Spotify.";
+    if (q) { hint = s.searching ? "Searching…" : "Nothing found."; }
+    list.child(div().px(6).pt(8).text_size(12).text_color(t.muted).child(hint));
+  }
   return v_flex().id("spotify-search").size_full().min_h(0).p(14).gap(10).bg(t.popover).text_color(t.foreground)
     .child(h_flex().items_center().gap(10)
       .child(div().flex_1().text_size(15).font_semibold().child("Search"))
