@@ -5,6 +5,7 @@
 //   →  "ok", "closed"; connect also "notlisted", "noaccess" or "noui"
 ObjC.import("AppKit");
 ObjC.import("ApplicationServices");
+ObjC.import("CoreGraphics");
 
 function run(argv) {
   const [command, value, track] = argv;
@@ -31,6 +32,7 @@ function run(argv) {
     case "shuffle": app.shuffling = value === "true"; break;
     case "repeat": app.repeating = value === "true"; break;
     case "hide": break;
+    case "hide-play": return hidePlay(spotify, front);
     case "connect": return connect(spotify, value);
     default: throw new Error("Unknown command: " + command);
   }
@@ -42,14 +44,31 @@ function run(argv) {
       if (!spotify.hidden) spotify.hide;
     }
   }
-  // play track puts Spotify's window on top without activating it (the front app stays front, so
-  // handing the front back does nothing). Unless Spotify was the app in use, hide it like ⌘H, and
-  // again if it reappears within 3s. The Dock icon brings it back.
-  if (command === "play-uri" && !front.isEqual(spotify)) {
-    for (let i = 0; i < 30; i++) {
-      delay(0.1);
-      if (!spotify.hidden && !spotify.active) spotify.hide;
-    }
+  return "ok";
+}
+
+// hide-play: started alongside play-uri (main.js doesn't wait for it). play track puts Spotify's
+// window on top, and sometimes activates it. Unless Spotify was the app in use, hide it like ⌘H
+// (macOS then fronts the previous app). It can show late (Discover Mix: after 3s+), so watch until it
+// has shown, been hidden and stayed hidden for 2s, at most 15s. A window already up from an earlier
+// play is hidden at once but doesn't count as this play's show. The Dock icon brings it back.
+// Watches the window server, not `hidden`: hiding while the window is still coming up can leave it
+// drawn (and dead to clicks) with `hidden` true. Unhiding and hiding again clears that.
+function hidePlay(spotify, front) {
+  if (front.isEqual(spotify)) return "ok";
+  const pid = Number(spotify.processIdentifier);
+  const onScreen = () => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)))
+    .some(w => w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0);
+  const hide = () => {
+    if (spotify.hidden) { spotify.unhide; delay(0.1); }
+    spotify.hide;
+    delay(0.3); // let the hide finish before looking again
+  };
+  if (onScreen()) hide();
+  let shown = false;
+  for (let t = 0, quiet = 0; t < 15 && !(shown && quiet >= 2); t += 0.05, quiet += 0.05) {
+    delay(0.05);
+    if (onScreen()) { hide(); shown = true; quiet = 0; }
   }
   return "ok";
 }
