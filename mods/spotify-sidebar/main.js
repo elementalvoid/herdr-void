@@ -1,19 +1,19 @@
 // biome-ignore-all lint/style/useNodejsImportProtocol: Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
 import { View } from "gpui-kit";
 import { SliderState } from "gpui-base";
-import { appHome, checking, exec, nextCommand, notify, openOverlay, props, run, settings, shared, theme, window } from "herdr";
+import { appHome, checking, exec, nextCommand, notify, openOverlay, props, run, settings, setShared, shared, theme, window } from "herdr";
 import * as fs from "fs/promises";
 // ast-grep-ignore: enforce-node-protocol-js -- Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
 import { platform } from "os"; // pi-lens-ignore: enforce-node-protocol-js
 import { coverAsset } from "./display.js";
 import { upNextHeight, panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
-import { CONNECT_KEY, devicesState, devicesView, isThisComputer, loadComputerNames, transfer } from "./devices.js";
+import { CONNECT_KEY, SONOS_KEY, devicesState, devicesView, isThisComputer, leaveSonos, loadComputerNames, transfer } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
 import { openSearch, searchState, searchView } from "./search.js";
 import { api } from "./web.js";
-import { nextRepeat, pickDevice, playlistOf, toPlayer } from "./player.js";
-import { SONOS_COMMANDS, sonos } from "./sonos.js";
+import { nextRepeat, pickDevice, playMode, playlistOf, toPlayer } from "./player.js";
+import { isSonosRoom, sonos, sonosRead, sonosUpNext } from "./sonos.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {import("./views.js").Theme} Theme */
@@ -27,14 +27,21 @@ const NEEDS_PLAYBACK = new Set(["previous", "next", "volume", "seek", "shuffle",
 const transportKeys = ["toggle", "play", "pause", "previous", "next", "louder", "quieter", "like", "shuffle", "repeat"];
 
 // Album art: the API gives an i.scdn.co URL, but fetch() here reads text only, so curl saves the image.
-// Only the current cover is kept (Spotify's terms: cache content only as strictly necessary).
-/** @param {string} url @param {string} file */
-async function downloadCover(url, file) {
+/** Saves the cover at `path` (an asset path from coverAsset) unless it's there already. @param {string} url @param {string} path */
+async function downloadCover(url, path) {
+  const file = `${appHome()}/${path}`;
+  if (await fs.exists(file)) { return; }
+  await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
   const r = await exec("curl", ["-fsSL", "--max-time", "15", "-o", file, url], { timeout: 20000 });
-  if (r.code !== 0) { throw new Error("Artwork unavailable."); }
-  const dir = file.slice(0, file.lastIndexOf("/"));
+  if (r.code !== 0 || !await fs.exists(file)) { throw new Error("Artwork unavailable."); }
+}
+
+// Only the current cover and the next song's are kept (Spotify's terms: cache content only as strictly necessary).
+/** @param {(string | null)[]} keep Asset paths. */
+async function pruneCovers(keep) {
+  const dir = `${appHome()}/data/spotify-sidebar/art`;
   for (const name of await fs.readdir(dir)) {
-    if (/^[a-f0-9]{40}\.jpg$/.test(name) && `${dir}/${name}` !== file) { await fs.unlink(`${dir}/${name}`); }
+    if (/^(?:[a-f0-9]{40}|sonos-[a-f0-9]{16})\.jpg$/.test(name) && !keep.includes(`data/spotify-sidebar/art/${name}`)) { await fs.unlink(`${dir}/${name}`); }
   }
 }
 
@@ -47,12 +54,16 @@ async function downloadCover(url, file) {
 async function desktop(command, value, track) {
   const r = await exec("osascript", ["-l", "JavaScript", `${appHome()}/mods/${MOD}/desktop.jxa`, command,
     ...(value === undefined ? [] : [String(value)]), ...(track ? [track] : [])], { timeout: 30000 });
-  if (r.code !== 0) { throw new Error(/-1743/.test(r.stderr) ? "Allow Herdr to control Spotify in Privacy & Security → Automation."
-    : r.stderr.trim() || "The Spotify app did not answer."); }
+  if (/-1743/.test(r.stderr)) { throw permissionError("Allow Herdr to control Spotify in Privacy & Security → Automation.", "Automation"); }
+  if (r.code !== 0) { throw new Error(r.stderr.trim() || "The Spotify app did not answer."); }
   const out = r.stdout.trim();
   if (out === "closed") { throw new Error("Open the Spotify app: it's what controls this device."); }
   return out;
 }
+
+/** An error whose fix is a macOS permission; drain opens that System Settings pane. @param {string} msg @param {string} pane */
+const permissionError = (msg, pane) =>
+  Object.assign(new Error(msg), { settings: `x-apple.systempreferences:com.apple.preference.security?Privacy_${pane}` });
 
 // Puts Spotify's web UI (the device menu) in the accessibility tree, for desktop.jxa connect.
 const AX_FLAG = "--force-renderer-accessibility";
@@ -68,18 +79,19 @@ async function desktopArgs() {
 
 /** What desktop.jxa connect's answers mean, for the ones that aren't "ok". @param {string} name */
 const connectFailures = name => /** @type {Record<string, string>} */ ({
-  noaccess: "Allow Herdr in System Settings → Privacy & Security → Accessibility, then pick the device again.",
+  // Herdr is ad-hoc signed: an update invalidates a grant that still shows as on.
+  noaccess: "Allow Herdr in Privacy & Security → Accessibility (already on? remove it with − and add it again), then restart Herdr.",
   noui: "The Spotify app's device menu isn't reachable. Quit Spotify and pick the device again.",
   notlisted: `The Spotify app doesn't list ${name} right now. Pick it in the app's device menu.`,
 });
 
 /**
- * Runs one command on a restricted device: over the LAN when it's a Sonos room and the command is one
- * UPnP can do, else through the desktop app.
- * @param {string} device The device's name. @param {string} command @param {string | number | boolean} [value] @param {string} [track]
+ * Runs one command on a restricted device that isn't a Sonos room, through the desktop app.
+ * @param {string} command @param {string | number | boolean} [value] @param {string} [track]
  */
-async function restrictedSend(device, command, value, track) {
-  if (SONOS_COMMANDS.has(command) && await sonos(device, command, value)) { return; }
+async function restrictedSend(command, value, track) {
+  // Hiding the window it shows takes seconds: don't hold the queue (and the sidebar's refresh) for it.
+  if (command === "play-uri") { desktop("hide-play").catch(() => { /* Only cosmetic. */ }); }
   await desktop(command, value, track);
 }
 
@@ -133,12 +145,20 @@ export default class SpotifySidebar extends View {
     this.pressed = null;
     /** @type {Map<string, boolean | null>} Saved-in-library per track URI; null while asking. */
     this.liked = new Map();
-    /** @type {{ uri: string, title: string, artist: string }[]} The next tracks, from GET /me/player/queue. */
+    /** @type {{ uri: string, title: string, artist: string, art?: string }[]} The next tracks, from GET /me/player/queue. */
     this.queue = [];
+    /** @type {Map<string, string>} Spotify art URLs by track URI, learned while prefetching the next cover. */
+    this.artFor = new Map();
+    /** @type {string | null} The next song's cover, saved ahead (an asset path). */
+    this.nextCover = null;
+    /** @type {string | null} The track URI the next cover was fetched for. */
+    this.prefetched = null;
     /** @type {string | null} The track the queue was read for; it's read again when that changes. */
     this.queueFor = null;
     /** @type {Map<string, string>} Names of playlists playback started from, by URI. */
     this.contexts = new Map();
+    /** @type {string | undefined} What the sidebar last started on the Sonos room: its queue holds it. */
+    this.sonosContext = undefined;
     /** @type {string | null} The asset path drawn as the sleeve. */
     this.cover = null;
     /** @type {string | null} */
@@ -250,7 +270,7 @@ export default class SpotifySidebar extends View {
     const started = Date.now();
     /** @type {Player} */
     let state;
-    try { state = toPlayer(await api(cx, "GET", "/me/player", { query: { additional_types: "episode" } })); }
+    try { state = await this.readPlayer(cx); }
     catch (e) { state = { error: message(e), signin: isKind(e, "signin") }; }
     // A press while this was in flight wins over what Spotify said before it.
     if (this.sending || revision !== this.revision) { return; }
@@ -268,26 +288,47 @@ export default class SpotifySidebar extends View {
     cx.notify();
   }
 
+  /**
+   * The player now: the Sonos room's over UPnP while one is picked, else Spotify's.
+   * @param {Context} cx @returns {Promise<Player>}
+   */
+  async readPlayer(cx) {
+    const room = this.room();
+    let state = room ? await sonosRead(room, this.sonosContext) : toPlayer(await api(cx, "GET", "/me/player", { query: { additional_types: "episode" } }));
+    // Spotify Connect playing on a Sonos room (picked in a Spotify app): take the room over UPnP from now on.
+    const d = state.device;
+    if (!room && d?.restricted && await isSonosRoom(d.name)) {
+      setShared(SONOS_KEY, d.name);
+      this.sonosContext = undefined;
+      state = await sonosRead(d.name, undefined);
+    }
+    // A Sonos serves art per song from the speaker; Spotify's, saved when this song was next, shows at once.
+    const track = state.device?.sonos ? state.track : null;
+    const known = track && this.artFor.get(track.id);
+    if (track && known) { track.art = known; }
+    return state;
+  }
+
   /** @param {Context} cx @param {string | undefined} url */
   loadCover(cx, url) {
     const path = coverAsset(url);
     if (path === this.coverRequest && (this.cover || Date.now() < this.coverRetry)) { return; }
     this.coverRequest = path;
-    this.cover = null;
-    if (!path) { return; }
+    // Keep the last cover up while the next one downloads (about 0.5 s from a Sonos), so a song change
+    // doesn't flash the record sleeve; the sleeve shows only with no art, or when the download fails.
+    if (!path) { this.cover = null; return; }
     this.coverRetry = Date.now() + 60000;
     cx.spawn(async cx => {
-      const file = `${appHome()}/${path}`;
       try {
-        if (!await fs.exists(file)) {
-          await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
-          await downloadCover(url, file);
-        }
-        if (await fs.exists(file) && this.coverRequest === path) {
-          this.cover = path;
-          cx.notify();
-        }
-      } catch { /* Keep the record sleeve while the art is unavailable. */ }
+        await downloadCover(String(url), path);
+        if (this.coverRequest !== path) { return; }
+        this.cover = path;
+        cx.notify();
+        await pruneCovers([path, this.nextCover]);
+      } catch {
+        // The record sleeve rather than the last song's art.
+        if (this.coverRequest === path) { this.cover = null; cx.notify(); }
+      }
     });
   }
 
@@ -322,18 +363,52 @@ export default class SpotifySidebar extends View {
     if (key === this.queueFor) { return; }
     this.queueFor = key;
     if (!key) { this.queue = []; return; }
+    const room = this.room();
     cx.spawn(async cx => {
       try {
-        const items = (await api(cx, "GET", "/me/player/queue"))?.queue ?? [];
+        const items = room ? await sonosUpNext(room, 3)
+          : ((await api(cx, "GET", "/me/player/queue"))?.queue ?? []).slice(0, 3).map((/** @type {any} */ q) => ({
+            uri: q.uri, title: q.name,
+            artist: q.artists?.map((/** @type {{ name: string }} */ a) => a.name).join(", ") || q.show?.name || "",
+            art: (q.album?.images ?? q.images)?.[0]?.url,
+          }));
         if (this.queueFor !== key) { return; }
-        this.queue = items.slice(0, 3).map((/** @type {any} */ q) => ({
-          uri: q.uri, title: q.name,
-          artist: q.artists?.map((/** @type {{ name: string }} */ a) => a.name).join(", ") || q.show?.name || "",
-        }));
+        this.queue = items;
+        this.prefetchCover(cx);
       } catch { this.queueFor = null; /* Try again at the next poll. */ }
       this.fitDock();
       cx.notify();
     });
+  }
+
+  /**
+   * Saves the next song's cover ahead, so the song change shows it at once. The Web API queue carries
+   * its art; a Sonos queue doesn't, so that costs one GET /tracks/{id} per song (the batch call is gone).
+   * @param {Context} cx
+   */
+  prefetchCover(cx) {
+    const next = this.queue[0];
+    if (!next || next.uri === this.prefetched) { return; }
+    this.prefetched = next.uri;
+    cx.spawn(async cx => {
+      try {
+        const id = /^spotify:track:([A-Za-z0-9]+)$/.exec(next.uri)?.[1];
+        const url = next.art ?? (id ? (await api(cx, "GET", `/tracks/${id}`))?.album?.images?.[0]?.url : undefined);
+        const path = coverAsset(url);
+        if (!path || this.prefetched !== next.uri) { return; }
+        await downloadCover(String(url), path);
+        // Only the current song's entry is ever read again: keep the map from growing over a long session.
+        if (this.artFor.size > 20) { this.artFor.clear(); }
+        this.artFor.set(next.uri, String(url));
+        this.nextCover = path;
+      } catch { this.prefetched = null; /* The speaker's art (or the API's) still loads when the song starts. */ }
+    });
+  }
+
+  /** The Sonos room the sidebar plays on over UPnP (picked, or found playing), else null. */
+  room() {
+    const name = shared(SONOS_KEY);
+    return typeof name === "string" && name ? name : null;
   }
 
   /** What playback started from, for the line under the track: a playlist's name or the album. */
@@ -410,8 +485,8 @@ export default class SpotifySidebar extends View {
   }
 
   /**
-   * The request for a command, routed to the desktop app or the Sonos while a restricted device
-   * plays; null when it can't be sent now.
+   * The request for a command, routed to the Sonos room while one is picked, or to the desktop app
+   * while another restricted device plays; null when it can't be sent now.
    * @param {string} command @param {string | number} [value] @param {string} [track]
    * @returns {import("./spotify").Request | null}
    */
@@ -421,15 +496,17 @@ export default class SpotifySidebar extends View {
     if (command === "volume" && s.device && !s.device.supportsVolume) { return null; }
     const built = this.build(command, value, track);
     if (!built) { return null; }
-    const { button = command, script } = built;
-    const device = restrictedName(this);
-    const send = device !== null && script ? () => restrictedSend(device, ...script) : built.send;
+    const { button = command, script, upnp = script } = built;
+    const room = this.room();
+    let send = built.send;
+    if (room && upnp) { send = () => sonos(room, ...upnp); }
+    else if (restrictedName(this) !== null && script) { send = () => restrictedSend(...script); }
     return { command, button, send };
   }
 
   /**
-   * A command's Web API call and the same command for a restricted device (`script`, sent with
-   * restrictedSend), after showing its effect at once. Null for an unknown command or nothing to do.
+   * A command's Web API call, the same command for the desktop app (`script`) and for a Sonos room
+   * (`upnp`, else `script`), after showing its effect at once. Null for an unknown command or nothing to do.
    * @param {string} command @param {string | number} [value] @param {string} [track] @returns {Built | null}
    */
   build(command, value, track) {
@@ -468,6 +545,7 @@ export default class SpotifySidebar extends View {
   async connectViaApp(cx, name) {
     await this.accessibleDesktop(cx, name);
     const result = await desktop("connect", name);
+    if (result === "noaccess") { throw permissionError(connectFailures(name).noaccess, "Accessibility"); }
     if (result !== "ok") { throw new Error(connectFailures(name)[result] ?? `The Spotify app answered "${result}".`); }
     for (let i = 0; i < 15; i++) {
       await cx.sleep(1000);
@@ -523,7 +601,11 @@ export default class SpotifySidebar extends View {
           // Undo a heart that didn't stick; a poll corrects everything else.
           if (request.command === "like" && this.player.track) { this.liked.delete(this.player.track.id); }
           if (isKind(e, "signin")) { openSettings(); }
-          else { notify({ title: "Spotify", body: message(e), level: "warning" }); }
+          else {
+            const pane = /** @type {{ settings?: string }} */ (e)?.settings;
+            if (pane) { await exec("open", [pane]); }
+            notify({ title: "Spotify", body: message(e), level: "warning", timeout: 15000 });
+          }
         }
       }
       this.pressed = null;
@@ -588,7 +670,8 @@ export default class SpotifySidebar extends View {
 }
 
 /**
- * @typedef {{ send: (cx: Context) => Promise<unknown>, button?: string, script?: [string, (string | number | boolean)?, string?] }} Built
+ * @typedef {[string, (string | number | boolean)?, string?]} Script
+ * @typedef {{ send: (cx: Context) => Promise<unknown>, button?: string, script?: Script, upnp?: Script }} Built
  * @typedef {(v: SpotifySidebar, value?: string | number, track?: string) => Built | null} Builder
  */
 
@@ -605,6 +688,7 @@ const BUILDERS = {
     /** @type {{ context_uri: string, offset?: { uri: string } }} */
     const body = { context_uri: String(value) };
     if (track) { body.offset = { uri: track }; }
+    if (v.room()) { v.sonosContext = body.context_uri; }
     v.optimistic({ playing: true });
     return { send: cx => v.play(cx, body), script: ["play-uri", body.context_uri, track] };
   },
@@ -631,14 +715,16 @@ const BUILDERS = {
   shuffle(v) {
     const on = !v.player.shuffle;
     v.player = { ...v.player, shuffle: on };
-    return { send: cx => api(cx, "PUT", "/me/player/shuffle", { query: { state: String(on) } }), script: ["shuffle", on] };
+    return { send: cx => api(cx, "PUT", "/me/player/shuffle", { query: { state: String(on) } }), script: ["shuffle", on],
+      upnp: ["playmode", playMode(on, v.player.repeat ?? "off")] };
   },
   repeat(v) {
     // The desktop app's repeat is on/off only, so a restricted device skips "this track".
     let mode = nextRepeat(v.player.repeat);
     if (restrictedName(v) !== null && mode === "track") { mode = "off"; }
     v.player = { ...v.player, repeat: mode };
-    return { send: cx => api(cx, "PUT", "/me/player/repeat", { query: { state: mode } }), script: ["repeat", mode !== "off"] };
+    return { send: cx => api(cx, "PUT", "/me/player/repeat", { query: { state: mode } }), script: ["repeat", mode !== "off"],
+      upnp: ["playmode", playMode(Boolean(v.player.shuffle), mode)] };
   },
   like(v) {
     const uri = v.player.track?.id;
@@ -650,14 +736,15 @@ const BUILDERS = {
   skip(v, value) {
     // Up next: there's no "jump to queue item" call, so press Next that many times.
     const times = Math.max(1, Math.min(20, Math.round(Number(value))));
-    const device = restrictedName(v);
+    const restricted = restrictedName(v) !== null;
     /** @param {Context} cx */
-    const next = cx => device === null ? api(cx, "POST", "/me/player/next") : restrictedSend(device, "next");
-    return { send: async cx => { for (let i = 0; i < times; i++) { await next(cx); } } };
+    const next = cx => restricted ? restrictedSend("next") : api(cx, "POST", "/me/player/next");
+    // A Sonos room jumps straight to that queue entry.
+    return { send: async cx => { for (let i = 0; i < times; i++) { await next(cx); } }, upnp: ["skip", times] };
   },
-  "this-computer": v => ({ send: cx => v.toThisComputer(cx) }),
+  "this-computer": v => ({ send: async cx => { await leaveSonos(); await v.toThisComputer(cx); } }),
   connect(v, value) {
     v.connecting = String(value);
-    return { send: cx => v.connectViaApp(cx, String(value)) };
+    return { send: async cx => { await leaveSonos(); await v.connectViaApp(cx, String(value)); } };
   },
 };

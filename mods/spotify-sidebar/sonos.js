@@ -1,24 +1,27 @@
-// Controls Sonos speakers over their local UPnP API (http://<ip>:1400, no sign-in), for the Web API's
-// restricted devices. Tested on a Spotify Connect session (x-sonos-vli): play, pause, next, previous,
-// seek and group volume act on it and Spotify sees the change. SetPlayMode is accepted but ignored
-// there, so shuffle and repeat stay with the desktop app.
+// Sonos rooms over their local UPnP API (http://<ip>:1400, no sign-in). While a room is the sidebar's
+// device, everything the panel shows and does goes through here; the Web API only searches, lists
+// playlists and likes. Playing a playlist, album or song replaces the room's queue with it, through the
+// Spotify account linked in the Sonos app. That leaves Spotify Connect: Spotify stops seeing playback.
 import { exec } from "herdr";
-import { hms, sonosRooms } from "./player.js";
+import { escapeXml, hms, sonosEnqueue, sonosPlayer, sonosQueue, sonosRooms } from "./player.js";
+
+/** @typedef {import("./player.js").SonosRoom} SonosRoom */
 
 const INSTANCE = "<InstanceID>0</InstanceID>";
-/** The commands a Sonos takes over UPnP. */
-export const SONOS_COMMANDS = new Set(["play", "pause", "next", "previous", "seek", "volume"]);
 
-/** @type {Map<string, string> | null} Room name (lowercase) → its group coordinator's IP. */
+/** @type {Map<string, SonosRoom> | null} Room name (lowercase) → its group coordinator. */
 let rooms = null;
 let lookedAt = 0;
+/** The household's Spotify account number in Sonos (`sn`), once a queue add found it; 0 before. */
+let account = 0;
 
 /**
  * Sends one SOAP action and returns the answer.
  * @param {string} host @param {string} service @param {string} action @param {string} [args]
  */
 async function soap(host, service, action, args = "") {
-  const path = service === "ZoneGroupTopology" ? "/ZoneGroupTopology/Control" : `/MediaRenderer/${service}/Control`;
+  const paths = { ZoneGroupTopology: "/ZoneGroupTopology/Control", ContentDirectory: "/MediaServer/ContentDirectory/Control" };
+  const path = paths[/** @type {keyof typeof paths} */ (service)] ?? `/MediaRenderer/${service}/Control`;
   const urn = `urn:schemas-upnp-org:service:${service}:1`;
   // ast-grep-ignore: hardcoded-url-js -- SOAP namespace names, not endpoints.
   const body = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">`
@@ -43,18 +46,128 @@ async function discover() {
   return new Map();
 }
 
-/** The coordinator IP for a room, looking again at most once a minute. @param {string} name */
+/** Looks for the rooms again, at most once a minute. */
+async function lookAgain() {
+  if (Date.now() - lookedAt <= 60000) { return; }
+  lookedAt = Date.now();
+  rooms = await discover();
+}
+
+/** The coordinator for a room, looking again when it's missing. @param {string} name */
 async function coordinator(name) {
   const key = name.toLowerCase();
-  if (!rooms?.has(key) && Date.now() - lookedAt > 60000) {
-    lookedAt = Date.now();
-    rooms = await discover();
-  }
+  if (!rooms?.has(key)) { await lookAgain(); }
   return rooms?.get(key) ?? null;
 }
 
-/** @param {string} ip @param {string} command @param {string | number | boolean} [value] */
-async function send(ip, command, value) {
+/** The rooms' names, for the device picker: the last look at once, looking again when it's stale. */
+export async function sonosRoomNames() {
+  await lookAgain();
+  return [...(rooms?.values() ?? [])].map(r => r.name).sort((a, b) => a.localeCompare(b));
+}
+
+/** Whether Spotify's name for a device is a Sonos room. @param {string} name */
+export const isSonosRoom = async name => (await coordinator(name)) !== null;
+
+/** @param {string} name */
+async function room(name) {
+  const found = await coordinator(name);
+  if (!found) { throw new Error(`No Sonos room named ${name} answered.`); }
+  return found;
+}
+
+/**
+ * A room's player as the panel draws it. `context`: what the sidebar last started there.
+ * @param {string} name @param {string | undefined} context
+ */
+export async function sonosRead(name, context) {
+  const r = await room(name);
+  const [transport, position, settings, volume, media] = await Promise.all([
+    soap(r.ip, "AVTransport", "GetTransportInfo", INSTANCE),
+    soap(r.ip, "AVTransport", "GetPositionInfo", INSTANCE),
+    soap(r.ip, "AVTransport", "GetTransportSettings", INSTANCE),
+    soap(r.ip, "GroupRenderingControl", "GetGroupVolume", INSTANCE),
+    soap(r.ip, "AVTransport", "GetMediaInfo", INSTANCE),
+  ]);
+  return sonosPlayer({ transport, position, settings, volume, media }, r, context);
+}
+
+/** @param {string} ip @param {number} start 0-based @param {number} count */
+const browseQueue = async (ip, start, count) => sonosQueue(await soap(ip, "ContentDirectory", "Browse",
+  `<ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>${start}</StartingIndex>`
+  + `<RequestedCount>${count}</RequestedCount><SortCriteria></SortCriteria>`));
+
+/** The current track's number in the queue (1-based); 0 while the room plays something else. @param {string} ip */
+async function trackNumber(ip) {
+  const media = await soap(ip, "AVTransport", "GetMediaInfo", INSTANCE);
+  if (!/<CurrentURI>x-rincon-queue:/.test(media)) { return 0; }
+  return Number(/<Track>(\d+)<\/Track>/.exec(await soap(ip, "AVTransport", "GetPositionInfo", INSTANCE))?.[1]) || 0;
+}
+
+/**
+ * The next `count` songs in the room's queue; empty while it plays something other than the queue.
+ * Turning shuffle on reorders the queue itself (the playing song moves to the top), so the entries
+ * after the current one are what plays next either way.
+ * @param {string} name @param {number} count
+ * @returns {Promise<{ uri: string, title: string, artist: string }[]>}
+ */
+export async function sonosUpNext(name, count) {
+  const r = await room(name);
+  const at = await trackNumber(r.ip);
+  return at ? browseQueue(r.ip, at, count) : [];
+}
+
+/**
+ * Adds a Spotify URI to the queue through the household's Spotify account. Sonos numbers linked
+ * accounts and no UPnP call lists them, so try the one that worked last, then 1–12.
+ * @param {string} ip @param {string} uri
+ */
+async function enqueue(ip, uri) {
+  if (!sonosEnqueue(uri, 1)) { throw new Error("Sonos can't play this from the sidebar: only songs, albums and playlists."); }
+  for (const sn of new Set([account, ...Array.from({ length: 12 }, (_, i) => i + 1)].filter(Boolean))) {
+    const item = /** @type {{ uri: string, meta: string }} */ (sonosEnqueue(uri, sn));
+    try {
+      const added = await soap(ip, "AVTransport", "AddURIToQueue", `${INSTANCE}<EnqueuedURI>${escapeXml(item.uri)}</EnqueuedURI>`
+        + `<EnqueuedURIMetaData>${escapeXml(item.meta)}</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>`);
+      if (Number(/<NumTracksAdded>(\d+)/.exec(added)?.[1]) > 0) { account = sn; return; }
+    } catch { /* Another account number, or Spotify isn't linked: try the next. */ }
+  }
+  throw new Error("Sonos couldn't play it from Spotify. Add Spotify in the Sonos app (Settings → Services & Voice), then try again.");
+}
+
+/**
+ * Replaces the room's queue with a playlist, album or song and plays it, from `track` when given.
+ * @param {SonosRoom} r @param {string} uri @param {string} [track]
+ */
+async function playUri(r, uri, track) {
+  await soap(r.ip, "AVTransport", "RemoveAllTracksFromQueue", INSTANCE);
+  await enqueue(r.ip, uri);
+  await soap(r.ip, "AVTransport", "SetAVTransportURI", `${INSTANCE}<CurrentURI>x-rincon-queue:${r.uuid}#0</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>`);
+  if (track && track !== uri) {
+    // shortcut: looks at the first 500 songs for `track`; past that it plays from the top.
+    for (let start = 0; start < 500; start += 100) {
+      const page = await browseQueue(r.ip, start, 100);
+      const at = page.findIndex(q => q.uri === track);
+      if (at >= 0) { await soap(r.ip, "AVTransport", "Seek", `${INSTANCE}<Unit>TRACK_NR</Unit><Target>${start + at + 1}</Target>`); break; }
+      if (page.length < 100) { break; }
+    }
+  }
+  return soap(r.ip, "AVTransport", "Play", `${INSTANCE}<Speed>1</Speed>`);
+}
+
+/**
+ * Moves `times` songs ahead: straight to that queue entry, or Next that many times outside the queue.
+ * @param {string} ip @param {number} times
+ */
+async function skip(ip, times) {
+  const at = await trackNumber(ip);
+  if (at) { return soap(ip, "AVTransport", "Seek", `${INSTANCE}<Unit>TRACK_NR</Unit><Target>${at + times}</Target>`); }
+  for (let i = 0; i < times; i++) { await soap(ip, "AVTransport", "Next", INSTANCE); }
+}
+
+/** @param {SonosRoom} r @param {string} command @param {string | number | boolean} [value] @param {string} [track] */
+async function send(r, command, value, track) {
+  const ip = r.ip;
   switch (command) {
     case "play": return soap(ip, "AVTransport", "Play", `${INSTANCE}<Speed>1</Speed>`);
     case "pause": return soap(ip, "AVTransport", "Pause", INSTANCE);
@@ -67,26 +180,26 @@ async function send(ip, command, value) {
       await soap(ip, "GroupRenderingControl", "SnapshotGroupVolume", INSTANCE);
       return soap(ip, "GroupRenderingControl", "SetGroupVolume", `${INSTANCE}<DesiredVolume>${level}</DesiredVolume>`);
     }
+    // Shuffle and repeat together, as Sonos's PlayMode (NORMAL, SHUFFLE, REPEAT_ONE, …).
+    case "playmode": return soap(ip, "AVTransport", "SetPlayMode", `${INSTANCE}<NewPlayMode>${value}</NewPlayMode>`);
+    case "skip": return skip(ip, Math.max(1, Math.round(Number(value))));
+    case "play-uri": return playUri(r, String(value), track);
     default: throw new Error(`Unknown Sonos command: ${command}`);
   }
 }
 
 /**
- * Sends a transport or volume command to the Sonos room Spotify calls `name`.
- * Resolves false when no Sonos room has that name.
- * @param {string} name @param {string} command @param {string | number | boolean} [value]
+ * Sends a command to the Sonos room called `name`.
+ * @param {string} name @param {string} command @param {string | number | boolean} [value] @param {string} [track]
  */
-export async function sonos(name, command, value) {
-  const ip = await coordinator(name);
-  if (!ip) { return false; }
-  try { await send(ip, command, value); }
+export async function sonos(name, command, value, track) {
+  const r = await room(name);
+  try { await send(r, command, value, track); }
   catch (e) {
     // The speaker's IP or the group's coordinator may have changed: look again once.
     lookedAt = 0;
-    rooms = null;
     const again = await coordinator(name);
-    if (!again || again === ip) { throw e; }
-    await send(again, command, value);
+    if (!again || again.ip === r.ip) { throw e; }
+    await send(again, command, value, track);
   }
-  return true;
 }

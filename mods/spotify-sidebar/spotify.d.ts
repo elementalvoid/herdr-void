@@ -23,6 +23,8 @@ export interface Device {
   supportsVolume: boolean;
   /** Spotify won't take commands for it from apps (Sonos and some speakers); its id is then null. */
   restricted: boolean;
+  /** A Sonos room the sidebar reads and controls over UPnP (its id is `sonos:<room>`). */
+  sonos?: boolean;
 }
 
 /** The player as the panel draws it: a GET /me/player answer, or an error in its place. */

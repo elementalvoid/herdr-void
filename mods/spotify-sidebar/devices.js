@@ -1,9 +1,10 @@
 // The device picker: the same mod opened as a popup with props { view: "devices" }.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, props, run, setShared } from "herdr";
+import { closeOverlay, exec, props, run, setShared, shared } from "herdr";
 import { api } from "./web.js";
 import { lanDevices, scanLan } from "./connect.js";
+import { sonos, sonosRoomNames } from "./sonos.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -15,6 +16,22 @@ const message = e => String(e instanceof Error ? e.message : e);
 const LAUNCH = "launch";
 /** shared() key: the LAN device the picker asks the panel to connect, `{ name, at }`. */
 export const CONNECT_KEY = "spotify-sidebar.connect";
+/** shared() key: the Sonos room the sidebar plays on over UPnP, or null. Kept across restarts. */
+export const SONOS_KEY = "spotify-sidebar.sonos";
+
+/** The picked Sonos room, else null. */
+const currentRoom = () => {
+  const name = shared(SONOS_KEY);
+  return typeof name === "string" && name ? name : null;
+};
+
+/** Stops using the Sonos room: pauses it (it would keep playing its own queue) and forgets it. */
+export async function leaveSonos() {
+  const room = currentRoom();
+  if (!room) { return; }
+  setShared(SONOS_KEY, null);
+  try { await sonos(room, "pause"); } catch { /* Already stopped, or unreachable. */ }
+}
 
 // Spotify names the desktop app's device after the Mac. Read once, shared by every copy.
 /** @type {Set<string> | null} */
@@ -54,7 +71,15 @@ export function devicesState(cx) {
     /** Spotify Connect devices on the LAN: the last scan at once, then this one's. */
     lan: lanDevices() ?? [],
     scanning: true,
+    /** @type {string[]} Sonos rooms on the LAN, played over UPnP. */
+    rooms: [],
+    /** The picked Sonos room, if any: Spotify's own active device isn't where the sidebar plays then. */
+    room: currentRoom(),
   };
+  cx.spawn(async cx => {
+    try { s.rooms = await sonosRoomNames(); } catch { /* No Sonos section. */ }
+    cx.notify();
+  });
   cx.spawn(async cx => {
     try { s.lan = await scanLan(); } catch { /* Keep the last scan. */ }
     s.scanning = false;
@@ -96,7 +121,7 @@ export async function transfer(cx, id) {
 
 /** @param {ReturnType<typeof devicesState>} s @param {ApiDevice} d @param {Context} cx */
 function pick(s, d, cx) {
-  if (d.is_active) { closeOverlay(props().overlay); return; }
+  if (d.is_active && !s.room) { closeOverlay(props().overlay); return; }
   if (s.moving) { return; }
   // Starting the app takes a while and closes this popup (Spotify takes the front): the panel does it.
   if (d.id === LAUNCH) { run("spotify-sidebar.this-computer"); closeOverlay(props().overlay); return; }
@@ -105,6 +130,7 @@ function pick(s, d, cx) {
   cx.notify();
   cx.spawn(async cx => {
     try {
+      await leaveSonos();
       await transfer(cx, d.id);
       run("spotify-sidebar.refresh");
       closeOverlay(props().overlay);
@@ -125,11 +151,42 @@ function pickLan(d) {
 }
 
 /**
+ * Picks a Sonos room: the sidebar then reads and controls it over UPnP, and plays what you pick there.
+ * Spotify keeps playing wherever it was; the room's own queue isn't touched until you play something.
+ * @param {ReturnType<typeof devicesState>} s @param {string} name
+ */
+function pickRoom(s, name) {
+  if (s.room?.toLowerCase() !== name.toLowerCase()) {
+    // Pause the room being left; the new one stays as it is.
+    if (s.room) { sonos(s.room, "pause").catch(() => { /* Already stopped, or unreachable. */ }); }
+    setShared(SONOS_KEY, name);
+    run("spotify-sidebar.refresh");
+  }
+  closeOverlay(props().overlay);
+}
+
+/** The "Sonos" rows: every room, played over the LAN. @param {ReturnType<typeof devicesState>} s @param {Theme} t @param {import("gpui-kit").NativeElement} list */
+function sonosSection(s, t, list) {
+  if (!s.rooms.length) { return; }
+  list.child(h_flex().px(8).pt(8).pb(2).gap(6).items_center().text_size(11).text_color(t.muted).child("Sonos")
+    .child(div().text_color(t.dim).child("over the network")));
+  for (const name of s.rooms) {
+    const active = s.room?.toLowerCase() === name.toLowerCase();
+    list.child(h_flex().id(`sonos-${name}`).h(32).flex_none().px(8).gap(10).items_center().rounded(6)
+      .cursor_pointer().hover(h => h.bg(t.hover)).on_click(() => pickRoom(s, name))
+      .tooltip("Plays through the Spotify account linked in the Sonos app; the Spotify app can stay closed.")
+      .child(svg("mods/spotify-sidebar/speaker.svg").size(14).flex_none().text_color(active ? t.accent : t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(active ? t.accent : t.foreground).child(name)));
+  }
+}
+
+/**
  * The "On this network" rows: LAN devices Spotify's list doesn't have, with a spinner while scanning.
+ * Sonos rooms are left out: they have their own section.
  * @param {ReturnType<typeof devicesState>} s @param {Theme} t @param {import("gpui-kit").NativeElement} list
  */
 function lanSection(s, t, list) {
-  const listed = new Set(s.list?.map(d => d.name.toLowerCase()));
+  const listed = new Set([...(s.list ?? []).map(d => d.name), ...s.rooms].map(n => n.toLowerCase()));
   const lan = s.lan.filter(d => !listed.has(d.name.toLowerCase()));
   if (!lan.length && !s.scanning) { return false; }
   list.child(h_flex().px(8).pt(8).pb(2).gap(6).items_center().text_size(11).text_color(t.muted).child("On this network")
@@ -153,17 +210,19 @@ export function devicesView(s, t, _cx) {
   if (s.list === null) { return root.child(div().px(8).text_size(12).text_color(t.muted).child("Looking for devices…")); }
   const list = v_flex().id("devices").flex_1().min_h(0).overflow_y_scrollbar();
   for (const d of s.list) {
+    const active = d.is_active && !s.room;
     list.child(h_flex().id(`device-${d.id}`).h(32).flex_none().px(8).gap(10).items_center().rounded(6)
       .cursor_pointer().hover(h => h.bg(t.hover)).on_click((_e, cx) => pick(s, d, cx))
-      .child(svg(`mods/spotify-sidebar/${deviceIcon(d.type)}.svg`).size(14).flex_none().text_color(d.is_active ? t.accent : t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(d.is_active ? t.accent : t.foreground).child(deviceName(d)))
+      .child(svg(`mods/spotify-sidebar/${deviceIcon(d.type)}.svg`).size(14).flex_none().text_color(active ? t.accent : t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(active ? t.accent : t.foreground).child(deviceName(d)))
       .child(s.moving === d.id
         ? svg("mods/spotify-sidebar/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)
         : div().text_size(11).text_color(t.dim).child(d.type)));
   }
+  sonosSection(s, t, list);
   // The Web API lists only devices on the account and online now; Spotify Connect devices on the LAN
   // follow. AirPlay, Chromecast and Bluetooth speakers appear in neither (the desktop app finds those).
-  if (!lanSection(s, t, list)) {
+  if (!lanSection(s, t, list) && !s.rooms.length) {
     list.child(div().px(8).pt(6).text_size(11).text_color(t.dim)
       .child(s.list.length ? "Missing one? Open Spotify on it first." : "No devices online. Open Spotify on a phone, speaker or computer."));
   }

@@ -1,6 +1,6 @@
 // node mods/spotify-sidebar/player.test.mjs
 import assert from "node:assert/strict";
-import { connectDevice, connectServices, hms, nextRepeat, pickDevice, playlistOf, sonosRooms, toPlayer } from "./player.js";
+import { connectDevice, connectServices, escapeXml, hms, nextRepeat, pickDevice, playMode, playlistOf, sonosEnqueue, sonosPlayer, sonosQueue, sonosRooms, spotifyUriOf, toPlayer } from "./player.js";
 
 assert.deepEqual(toPlayer(null), { running: false });
 
@@ -48,8 +48,63 @@ const state = `<ZoneGroupState><ZoneGroups>`
   + `<ZoneGroupMember UUID="RINCON_C" Location="http://10.0.0.3:1400/x.xml" ZoneName="Kid&apos;s Room"/></ZoneGroup>`
   + `</ZoneGroups></ZoneGroupState>`;
 const soap = `<s:Envelope><s:Body><u:GetZoneGroupStateResponse><ZoneGroupState>${esc(state)}</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>`;
-assert.deepEqual([...sonosRooms(soap)], [["office", "10.0.0.1"], ["kid's room", "10.0.0.3"]]);
+assert.deepEqual([...sonosRooms(soap)], [
+  ["office", { ip: "10.0.0.1", uuid: "RINCON_A", name: "Office" }],
+  ["kid's room", { ip: "10.0.0.3", uuid: "RINCON_C", name: "Kid's Room" }],
+]);
 assert.equal(sonosRooms("<error/>").size, 0);
+
+// A room playing its own queue: answers captured from a Sonos Five (S2). Fields inside the DIDL are escaped twice.
+const body = (/** @type {string} */ s) => `<s:Envelope><s:Body>${s}</s:Body></s:Envelope>`;
+const trackUri = "x-sonos-spotify:spotify%3atrack%3aFixture000000000000001?sid=12&flags=8232&sn=3";
+const item = `<item id="-1" parentID="-1" restricted="true"><res protocolInfo="sonos.com-spotify:*:audio/x-spotify:*" duration="0:03:47">${esc(trackUri)}</res>`
+  + `<upnp:albumArtURI>/getaa?s=1&amp;u=x-sonos-spotify%3aspotify%253atrack%253aFixture000000000000001</upnp:albumArtURI>`
+  + `<dc:title>Song &amp;apos;Live&amp;apos;</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><dc:creator>Some Artist</dc:creator><upnp:album>Some Album</upnp:album></item>`;
+const didl = (/** @type {string} */ items) => `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">${items}</DIDL-Lite>`;
+const answers = {
+  transport: body("<CurrentTransportState>PLAYING</CurrentTransportState>"),
+  position: body(`<Track>1</Track><TrackDuration>0:03:47</TrackDuration><TrackMetaData>${esc(didl(item))}</TrackMetaData><TrackURI>${esc(trackUri)}</TrackURI><RelTime>0:01:05</RelTime>`),
+  settings: body("<PlayMode>SHUFFLE_REPEAT_ONE</PlayMode>"),
+  volume: body("<CurrentVolume>19</CurrentVolume>"),
+  media: body("<CurrentURI>x-rincon-queue:RINCON_A#0</CurrentURI>"),
+};
+const room = { ip: "10.0.0.1", uuid: "RINCON_A", name: "Office" };
+const sp = sonosPlayer(answers, room, "spotify:playlist:abc");
+assert.equal(sp.playing, true);
+assert.equal(sp.volume, 19);
+assert.equal(sp.shuffle, true);
+assert.equal(sp.repeat, "track");
+assert.equal(sp.context, "spotify:playlist:abc");
+assert.deepEqual(sp.device, { id: "sonos:Office", name: "Office", type: "Speaker", supportsVolume: true, restricted: false, sonos: true });
+assert.deepEqual(sp.track, {
+  id: "spotify:track:Fixture000000000000001", title: "Song 'Live'", artist: "Some Artist", album: "Some Album",
+  art: "http://10.0.0.1:1400/getaa?s=1&u=x-sonos-spotify%3aspotify%253atrack%253aFixture000000000000001", duration: 227, position: 65,
+});
+// Not the queue (a Spotify Connect session): no context. Stopped with nothing loaded: no track.
+assert.equal(sonosPlayer({ ...answers, media: body("<CurrentURI>x-sonos-vli:RINCON_A:2,spotify:x</CurrentURI>") }, room, "spotify:playlist:abc").context, undefined);
+const empty = sonosPlayer({ transport: body("<CurrentTransportState>STOPPED</CurrentTransportState>"), position: body("<TrackMetaData></TrackMetaData>"), settings: "", volume: "", media: "" }, room, undefined);
+assert.equal(empty.playing, false);
+assert.equal(empty.track, null);
+assert.equal(empty.repeat, "off");
+
+assert.deepEqual(sonosQueue(body(`<Result>${esc(didl(item + item.replace("Song", "Two")))}</Result>`)).map(q => q.title), ["Song 'Live'", "Two 'Live'"]);
+assert.equal(sonosQueue(body(`<Result>${esc(didl(item))}</Result>`))[0].uri, "spotify:track:Fixture000000000000001");
+assert.deepEqual(sonosQueue(body("<Result></Result>")), []);
+
+assert.equal(spotifyUriOf(trackUri), "spotify:track:Fixture000000000000001");
+assert.equal(spotifyUriOf("x-sonos-vli:RINCON_A:2,spotify:x"), null);
+assert.equal(playMode(false, "off"), "NORMAL");
+assert.equal(playMode(true, "context"), "SHUFFLE");
+assert.equal(playMode(false, "track"), "REPEAT_ONE");
+
+// The forms that queued on a real room (playlist 50 tracks, album 18, track 1).
+assert.equal(sonosEnqueue("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", 3).uri, "x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a37i9dQZF1DXcBWIGoYBM5M?sid=12&flags=8300&sn=3");
+assert.equal(sonosEnqueue("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", 3).uri, "x-rincon-cpcontainer:1004206cspotify%3aalbum%3a4aawyAB9vmqN3uQ7FjRGTy?sid=12&flags=8300&sn=3");
+assert.equal(sonosEnqueue("spotify:track:4uLU6hMCjMI75M1A2tKUQC", 2).uri, "x-sonos-spotify:spotify%3atrack%3a4uLU6hMCjMI75M1A2tKUQC?sid=12&flags=8224&sn=2");
+assert.match(sonosEnqueue("spotify:album:x1", 3).meta, /id="1004206cspotify%3aalbum%3ax1".*musicAlbum.*SA_RINCON3079_X_#Svc3079-0-Token/);
+assert.equal(sonosEnqueue("spotify:episode:e1", 3), null);
+assert.equal(sonosEnqueue("spotify:user:me:collection", 3), null);
+assert.equal(escapeXml('a&b<"'), "a&amp;b&lt;&quot;");
 
 assert.equal(hms(0), "0:00:00");
 assert.equal(hms(30.9), "0:00:30");
