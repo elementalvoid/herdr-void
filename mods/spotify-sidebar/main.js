@@ -176,6 +176,11 @@ export default class SpotifySidebar extends View {
     this.marquees = new Map();
     /** @type {number | null} */
     this.dragVolume = null;
+    /** @type {number | null} How far along (0–1) the seek bar is being dragged; null when it isn't. */
+    this.seekDrag = null;
+    /** The pointer is over the seek bar or the volume row: their dots show then (and while dragged). */
+    this.seekHovered = false;
+    this.volumeHovered = false;
     /** @type {import("./spotify").Clock | null} The panel's own playback clock. */
     this.clock = null;
     this.volume = SliderState.new({ min: 0, max: 100, step: 1, value: 0 });

@@ -125,17 +125,62 @@ function controls(v, t) {
 function volume(v, t) {
   const on = v.player.running === true;
   const level = v.dragVolume ?? v.player.volume ?? 0;
+  // The thumb stays (it's what drags) but shows only while the row is hovered or dragged.
+  const thumb = v.volumeHovered || v.dragVolume != null ? 1 : 0;
   const slider = on ? Slider.new(v.volume).w_full().child(
     SliderTrack.new(v.volume).h(16).w_full().flex().items_center().cursor_pointer().child(
       SliderIndicator.new(v.volume).relative().w_full().h(3).rounded(2).bg(t.border)
         .range_style(fill => fill.bg(t.muted).rounded(2))
-        .child(SliderThumb.new(v.volume).id("volume-thumb").size(10).rounded(5).bg(t.muted).ml(-5).mt(-4))))
+        .child(SliderThumb.new(v.volume).id("volume-thumb").size(10).rounded(5).bg(t.muted).ml(-5).mt(-4).opacity(thumb))))
     : h_flex().h(16).w_full().items_center().child(div().w_full().h(3).rounded(2).bg(t.border));
   return h_flex().id("volume").gap(10).items_center().h(20).when(!on, el => el.opacity(0.4))
+    .on_hover((hovered, cx) => { if (v.volumeHovered !== hovered) { v.volumeHovered = hovered; cx.notify(); } })
     .tooltip(on ? `Volume ${level}%` : "Volume")
     .child(div().text_color(t.muted).child(icon("volume", 13)))
     .child(div().flex_1().min_w(0).child(slider));
 }
+
+/**
+ * The progress bar: a 12px hit area around the 3px bar. Press seeks there, or drag (even past the bar)
+ * and release. A dot like the volume thumb marks the spot while it's hovered or dragged.
+ * @param {Mini} v @param {Theme} t @param {number} duration 0 with no timed track. @param {number} fraction
+ */
+function seekBar(v, t, duration, fraction) {
+  const live = duration > 0 && v.player.running === true;
+  const dot = live && (v.seekHovered || v.seekDrag != null);
+  return div().id("seek").w_full().h(12).flex().items_center().when(live, el => el.cursor_pointer()
+    .on_hover((hovered, cx) => { if (v.seekHovered !== hovered) { v.seekHovered = hovered; cx.notify(); } })
+    .on_mouse_down("left", (e, cx) => {
+      const at = along(e);
+      if (at === null) { return; }
+      v.seekDrag = at;
+      cx.notify();
+    })
+    .on_window_mouse_move((e, cx) => {
+      if (v.seekDrag == null) { return; }
+      // Released outside the window, where no release arrives: drop the drag on the next move.
+      if (e.pressed_button !== "left") { v.seekDrag = null; cx.notify(); return; }
+      const at = along(e);
+      if (at !== null && at !== v.seekDrag) { v.seekDrag = at; cx.notify(); }
+    })
+    .on_window_mouse_up("left", (e, cx) => {
+      if (v.seekDrag == null) { return; }
+      const at = along(e) ?? v.seekDrag;
+      v.seekDrag = null;
+      v.control("seek", cx, at * duration);
+    }))
+    .child(div().relative().w_full().h(3).rounded(2).bg(t.border).when(!duration, el => el.opacity(0.4))
+      .child(div().w(`${fraction * 100}%`).h_full().rounded(2).bg(t.accent))
+      // Centered on the bar's end, as the volume thumb is on its fill.
+      .when(dot, el => el.child(div().absolute().left(`${fraction * 100}%`).top(-4).ml(-5).size(10).rounded(5).bg(t.accent))));
+}
+
+/**
+ * How far along an element a pointer event is, 0 to 1 (clamped, so a drag past either end holds there);
+ * null before the element is painted.
+ * @param {{ local_position?: { x: number }, bounds?: { width: number } }} e
+ */
+const along = e => e.local_position && e.bounds?.width ? Math.min(1, Math.max(0, e.local_position.x / e.bounds.width)) : null;
 
 /** @param {number | undefined} seconds */
 function clock(seconds) {
@@ -183,16 +228,11 @@ export function panel(v, t) {
       .child(div().absolute().bottom(6).right(6).child(c.repeat))));
   // No track: a dimmed empty bar keeps the panel's height stable.
   const timed = track?.duration > 0;
-  const position = timed ? v.position() : 0;
-  const fraction = timed ? Math.max(0, position / track.duration) : 0;
-  // A 12px hit area around the 3px bar; a click seeks to that point.
-  const bar = div().id("seek").w_full().h(12).flex().items_center().when(timed && s.running, el => el.cursor_pointer()
-    .on_mouse_down("left", (e, cx) => {
-      if (!e.local_position || !e.bounds?.width) { return; }
-      v.control("seek", cx, Math.min(1, Math.max(0, e.local_position.x / e.bounds.width)) * track.duration);
-    }))
-    .child(div().w_full().h(3).rounded(2).bg(t.border).when(!timed, el => el.opacity(0.4))
-      .child(div().w(`${fraction * 100}%`).h_full().rounded(2).bg(t.accent)));
+  // While the bar is dragged, it and the time show the dragged spot; the seek is sent on release.
+  const dragged = timed && v.seekDrag != null ? v.seekDrag : null;
+  const position = timed ? (dragged ?? Math.max(0, v.position() / track.duration)) * track.duration : 0;
+  const fraction = timed ? position / track.duration : 0;
+  const bar = seekBar(v, t, timed ? track.duration : 0, fraction);
   const context = v.contextName();
   const info = v_flex().flex_none().gap(1)
     .child(h_flex().gap(10).items_end()
