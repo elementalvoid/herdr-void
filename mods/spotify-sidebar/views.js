@@ -84,6 +84,9 @@ function toolButton(v, t, id, glyph, text, action) {
     .on_hover((hovered, cx) => { if (hovered && v.toolHovered !== id) { v.toolHovered = id; cx.notify(); } });
 }
 
+// The controls drawn over the art (see controls()).
+const ART_BUTTONS = new Set(["previous", "toggle", "next", "like", "shuffle", "repeat"]);
+
 // Spotify's green marks shuffle/repeat as on, over the art whatever the theme.
 const ON = "#1ed760";
 
@@ -163,7 +166,8 @@ export function panel(v, t) {
     .on_hover((hovered, cx) => { v.hovered = hovered; if (hovered) { v.wakeOnHover();  }cx.notify(); });
   // Full-width square art; clicking it opens Spotify (or settings, signed out). Controls show over it on hover.
   const sleeve = v.cover ? image(v.cover) : image("mods/spotify-sidebar/record.svg");
-  const showControls = v.coverHovered || v.pressed != null;
+  // Only presses of the art's own buttons keep it up; volume and seek sends must not flash it.
+  const showControls = v.coverHovered || ART_BUTTONS.has(v.pressed ?? "");
   const c = controls(v, overArt(t));
   const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()
     // No tooltip when signed in: it would pop up as the pointer leaves a control over the art.
