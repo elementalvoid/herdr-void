@@ -2,7 +2,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 
 import { keys, settings } from "herdr";
-import { scrollDistance } from "./display.js";
+import { isHot, scrollDistance, trackHot } from "./display.js";
 import { formatShortcut } from "./shortcut.js";
 import { openSettings } from "./settings.js";
 import { openPlaylists } from "./playlists.js";
@@ -58,23 +58,25 @@ function marquee(v, id, text, size, color, { bold = false } = {}) {
 }
 
 /**
- * @typedef {{ glyph?: string, size?: number, primary?: boolean, disabled?: boolean, pressed?: boolean, text?: string, tooltip?: boolean }} ButtonOptions
+ * @typedef {{ glyph?: string, size?: number, primary?: boolean, disabled?: boolean, pressed?: boolean, text?: string, tooltip?: boolean, onHover?: (hovered: boolean, cx: Context) => void }} ButtonOptions
  * @param {Theme} t @param {string} id @param {string} title @param {(cx: Context) => void} action @param {ButtonOptions} [opts]
  */
-function button(t, id, title, action, { glyph, size = 24, primary = false, disabled = false, pressed = false, text, tooltip = true } = {}) {
+function button(t, id, title, action, { glyph, size = 24, primary = false, disabled = false, pressed = false, text, tooltip = true, onHover } = {}) {
   // Over the art (t.backing set): a dark circle behind each glyph, so it reads on bright covers.
   let el = h_flex().id(id).h(size).flex_none().items_center().justify_center().rounded(primary || t.backing ? size / 2 : 5)
     .text_size(12).gap(6).text_color(primary ? t.accent_foreground : t.foreground)
-    .role("button").accessibility_label(title);
+    .role("button").accessibility_label(title).on_hover(trackHot(id, onHover));
   if (tooltip) { el = el.tooltip(title); }
   el = text ? el.px(8) : el.w(size);
   if (primary) { el = el.bg(t.accent); }
   else if (pressed) { el = el.bg(t.hover); }
   else if (t.backing) { el = el.bg(t.backing); }
-  if (glyph) { el = el.child(icon(glyph, size >= 36 ? 19 : 14).when(glyph === "spinner", s => s.text_color(t.working).spin(900))); }
+  // The glyph's hover ink is set here: an svg doesn't follow the hover style's text color.
+  const ink = !primary && !disabled && isHot(id) ? t.ink ?? t.foreground : null;
+  if (glyph) { el = el.child(icon(glyph, size >= 36 ? 19 : 14).when(ink !== null, s => s.text_color(/** @type {Color} */ (ink))).when(glyph === "spinner", s => s.text_color(t.working).spin(900))); }
   if (text) { el = el.child(text); }
   if (disabled) { return el.opacity(0.4); }
-  return el.cursor_pointer().hover(s => primary ? s.opacity(0.85) : s.bg(t.hover))
+  return el.cursor_pointer().hover(s => primary ? s.opacity(0.85) : s.bg(t.hover).text_color(t.ink ?? t.foreground))
     .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
 }
 
@@ -83,9 +85,8 @@ function button(t, id, title, action, { glyph, size = 24, primary = false, disab
 /** @param {Mini} v @param {Theme} t @param {"playlists" | "search" | "device"} id @param {string} glyph @param {string} text @param {() => void} action */
 function toolButton(v, t, id, glyph, text, action) {
   // A popup opening under the pointer swallows the toolbar's hover-out, so clear the name on click.
-  return button(t, id, text, cx => { v.toolHovered = null; cx.notify(); action(); }, { glyph, size: 22,
-    disabled: Boolean(v.player.signin), tooltip: false })
-    .on_hover((hovered, cx) => { if (hovered && v.toolHovered !== id) { v.toolHovered = id; cx.notify(); } });
+  return button({ ...t, foreground: t.muted, ink: t.foreground }, id, text, cx => { v.toolHovered = null; cx.notify(); action(); }, { glyph, size: 22,
+    disabled: Boolean(v.player.signin), tooltip: false, onHover: hovered => { if (hovered) { v.toolHovered = id; } } });
 }
 
 // The controls drawn over the art (see controls()).
@@ -105,7 +106,7 @@ function controls(v, t) {
     // A click belongs to the glyph that was drawn, even if a poll changed the model since.
     let action = cmd;
     if (cmd === "toggle") { action = s.running && s.playing ? "pause" : "play"; }
-    return button(on ? { ...t, foreground: ON } : t, cmd, key ? `${tip} (${key})` : tip, cx => v.control(action, cx), {
+    return button(on ? { ...t, foreground: `${ON}bf`, ink: ON } : t, cmd, key ? `${tip} (${key})` : tip, cx => v.control(action, cx), {
       glyph, disabled, pressed: v.pressed === cmd, size, primary: cmd === "toggle",
     });
   };
@@ -202,7 +203,8 @@ export const upNextHeight = v => v.player.track ? 14 + 1 + Math.max(1, v.queue.l
 // Controls drawn over the art: white on a dark scrim, whatever the theme. Each also sits on its own
 // dark circle (backing), darker on hover: a lighter hover would wash the white glyph out on bright art.
 /** @param {Theme} t @returns {Theme} */
-const overArt = t => ({ ...t, foreground: "#ffffff", backing: "#00000073", hover: "#000000c0", accent: "#ffffff", accent_foreground: "#000000" });
+// The glyph is 75% white at rest and full white on hover (`ink`), so the hover shows on any art.
+const overArt = t => ({ ...t, foreground: "#ffffffbf", ink: "#ffffff", backing: "#00000073", hover: "#000000c0", accent: "#ffffff", accent_foreground: "#000000" });
 
 /** @param {Mini} v @param {Theme} t */
 export function panel(v, t) {
@@ -280,7 +282,8 @@ function upNext(v, t) {
   const box = v_flex().h(upNextHeight(v)).flex_none().gap(1)
     .child(h_flex().id("up-next").h(14).gap(5).items_center().self_start().text_size(12).font_semibold().text_color(t.muted)
       .cursor_pointer().hover(h => h.text_color(t.foreground))
-      .tooltip("Show the whole queue").on_click(() => openUpNext()).child(icon("queue", 12)).child("Up next"));
+      .tooltip("Show the whole queue").on_click(() => openUpNext()).on_hover(trackHot("up-next"))
+      .child(icon("queue", 12).when(isHot("up-next"), s => s.text_color(t.foreground))).child("Up next"));
   v.queue.forEach((q, i) => {
     box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).items_center().rounded(4).cursor_pointer()
       .hover(h => h.bg(t.hover)).tooltip("Skip to this song")

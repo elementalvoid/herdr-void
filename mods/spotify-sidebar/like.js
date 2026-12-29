@@ -4,6 +4,7 @@ import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run } from "herdr";
 import { api } from "./web.js";
+import { isHot, trackHot } from "./display.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -59,8 +60,12 @@ export function likeButton(s, uri, key, t) {
   const liked = s.liked.has(uri), song = uri.startsWith("spotify:track:");
   let tip = song ? "Save to Liked Songs" : "Save to your library";
   if (liked) { tip = song ? "Remove from Liked Songs" : "Remove from your library"; }
-  return h_flex().id(`like-${key}`).size(20).flex_none().items_center().justify_center().rounded(4)
-    .text_color(liked ? t.accent : t.muted).cursor_pointer().hover(h => h.bg(t.raised).text_color(liked ? t.accent : t.foreground))
-    .tooltip(tip).on_click((_e, cx) => { cx.stop_propagation(); toggle(s, uri, cx); })
-    .child(svg(`mods/spotify-sidebar/${liked ? "like-filled" : "like"}.svg`).size(12));
+  const id = `like-${key}`;
+  // The heart's hover color is set here: an svg doesn't follow the hover style's text color.
+  let color = isHot(id) ? t.foreground : t.muted;
+  if (liked) { color = t.accent; }
+  return h_flex().id(id).size(20).flex_none().items_center().justify_center().rounded(4)
+    .text_color(liked ? t.accent : t.muted).cursor_pointer().hover(h => h.bg(t.input).text_color(liked ? t.accent : t.foreground))
+    .tooltip(tip).on_hover(trackHot(id)).on_click((_e, cx) => { cx.stop_propagation(); toggle(s, uri, cx); })
+    .child(svg(`mods/spotify-sidebar/${liked ? "like-filled" : "like"}.svg`).size(12).text_color(color));
 }

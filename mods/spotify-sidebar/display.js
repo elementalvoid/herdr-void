@@ -35,3 +35,19 @@ export function scrollDistance(textWidth, clipWidth, zoom) {
   if (!textWidth || !clipWidth) { return 0; }
   return Math.max(0, (textWidth - clipWidth) / (zoom || 1));
 }
+
+// An svg takes its color when built, so a parent's hover text color never reaches it. Icon buttons
+// track which one is under the pointer (one pointer: one id for every copy) and color the glyph themselves.
+/** @type {string | null} */
+let hot = null;
+/** Whether the element `id` is under the pointer. @param {string} id */
+export const isHot = id => hot === id;
+/**
+ * An on_hover handler marking `id` as under the pointer, then calling `then`, then redrawing.
+ * @param {string} id @param {(hovered: boolean, cx: import("gpui-kit").Context) => void} [then]
+ */
+export const trackHot = (id, then) => (/** @type {boolean} */ hovered, /** @type {import("gpui-kit").Context} */ cx) => {
+  if (hovered) { hot = id; } else if (hot === id) { hot = null; }
+  then?.(hovered, cx);
+  cx.notify();
+};

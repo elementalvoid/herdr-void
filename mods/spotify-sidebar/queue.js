@@ -65,11 +65,11 @@ function enqueue(s, uri, next, cx) {
  */
 export function queueButtons(s, uri, key, t) {
   const state = s.queued.get(uri);
-  const box = h_flex().gap(2).flex_none().items_center();
+  const box = h_flex().flex_none().items_center();
   if (state) { return box.child(div().px(6).text_size(11).text_color(t.accent).child(state === "busy" ? "Queuing…" : "Queued")); }
   /** @param {string} label @param {string} tip @param {boolean} next */
   const b = (label, tip, next) => h_flex().id(`${key}-${next ? "next" : "end"}`).h(20).px(6).items_center().rounded(4)
-    .text_size(11).text_color(t.muted).cursor_pointer().hover(h => h.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+    .text_size(11).text_color(t.muted).cursor_pointer().hover(h => h.bg(t.input).text_color(t.foreground)).tooltip(tip)
     .on_click((_e, cx) => { cx.stop_propagation(); enqueue(s, uri, next, cx); }).child(label);
   if (!room()) { return box.child(b("+ Queue", "Add to Spotify's queue: plays after the current song and anything queued before it", true)); }
   return box.child(b("Play next", "Play right after the current song", true))

@@ -106,6 +106,15 @@ function play(uri, track) {
   closeOverlay(props().overlay);
 }
 
+/**
+ * A row's queue buttons (while hovered or once queued) and heart (while hovered or saved), as one
+ * gapless group: a gap between them would show the row's tooltip instead.
+ * @param {ReturnType<typeof detailsState>} s @param {string} uri @param {string} key @param {Theme} t
+ */
+const rowButtons = (s, uri, key, t) => h_flex().flex_none().items_center()
+  .when(s.hover === key || s.queued.has(uri), el => el.child(queueButtons(s, uri, key, t)))
+  .when(s.hover === key || s.liked.has(uri), el => el.child(likeButton(s, uri, key, t)));
+
 /** @param {string} text @param {Theme} t */
 const heading = (text, t) => div().pt(6).text_size(11).font_semibold().text_color(t.dim).child(text.toUpperCase());
 
@@ -163,8 +172,7 @@ export function detailsView(s, t) {
         .child(div().w(20).flex_none().text_size(11).text_color(now ? t.accent : t.dim).child(String(x.track_number)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(now ? t.accent : t.foreground)
           .child(names(x.artists) === names(al.artists) ? x.name : `${x.name} — ${names(x.artists)}`))
-        .when(s.hover === `trk-${i}` || s.queued.has(x.uri), el => el.child(queueButtons(s, x.uri, `trk-${i}`, t)))
-        .when(s.hover === `trk-${i}` || s.liked.has(x.uri), el => el.child(likeButton(s, x.uri, `trk-${i}`, t)))
+        .child(rowButtons(s, x.uri, `trk-${i}`, t))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(clock(x.duration_ms))));
     });
     for (const c of al.copyrights ?? []) {
@@ -183,8 +191,7 @@ export function detailsView(s, t) {
         .child(h_flex().w(52).flex_none().h(16).justify_center().items_center().rounded(3).border_1().border_color(t.border)
           .text_size(10).text_color(a.album_type === "single" ? t.dim : t.muted).child(kindOf(a)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).child(a.name))
-        .when(s.hover === `alb-${i}` || s.queued.has(a.uri), el => el.child(queueButtons(s, a.uri, `alb-${i}`, t)))
-        .when(s.hover === `alb-${i}` || s.liked.has(a.uri), el => el.child(likeButton(s, a.uri, `alb-${i}`, t)))
+        .child(rowButtons(s, a.uri, `alb-${i}`, t))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(a.release_date?.slice(0, 4) ?? "")));
     });
   }

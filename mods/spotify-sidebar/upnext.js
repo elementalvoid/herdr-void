@@ -103,7 +103,7 @@ export function upNextView(s, t) {
     const key = `q-${i}`, hovered = s.hover === key;
     /** @param {string} id @param {string} text @param {string} tip @param {() => Promise<void>} edit */
     const b = (id, text, tip, edit) => h_flex().id(`${key}-${id}`).h(20).px(6).flex_none().items_center().rounded(4)
-      .text_size(11).text_color(t.muted).cursor_pointer().hover(h => h.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+      .text_size(11).text_color(t.muted).cursor_pointer().hover(h => h.bg(t.input).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { cx.stop_propagation(); editQueue(s, edit, cx); }).child(text);
     const row = h_flex().id(key).h(26).flex_none().px(6).gap(8).items_center().rounded(4).cursor_pointer()
       .hover(h => h.bg(t.hover)).tooltip("Play this song now").on_click(() => skipTo(i)).on_hover(tracking(s, key))

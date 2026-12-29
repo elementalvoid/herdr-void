@@ -161,7 +161,7 @@ export function playlistsView(s, t) {
         .child(div().truncate().text_size(11).text_color(t.muted)
           .child([p.owner, p.total == null ? "" : `${p.total} tracks`].filter(Boolean).join(" · "))))
       .when(Boolean(p.pinned), el => el.child(h_flex().id(`unpin-${p.uri}`).size(24).flex_none().items_center().justify_center()
-        .rounded(5).text_color(t.accent).cursor_pointer().tooltip("Unpin").hover(h => h.bg(t.raised))
+        .rounded(5).text_color(t.accent).cursor_pointer().tooltip("Unpin").hover(h => h.bg(t.input))
         .on_click((_e, cx) => { cx.stop_propagation(); unpin(s, p, cx); })
         .child(svg("mods/spotify-sidebar/pin.svg").size(14)))));
   }
