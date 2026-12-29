@@ -7,7 +7,7 @@ import { formatShortcut } from "./shortcut.js";
 import { openSettings } from "./settings.js";
 import { openPlaylists } from "./playlists.js";
 import { openSearch } from "./search.js";
-import { openDetails } from "./details.js";
+import { openDetails, playSlot } from "./details.js";
 import { openUpNext } from "./upnext.js";
 import { deviceIcon, deviceName } from "./devices.js";
 
@@ -285,10 +285,12 @@ function upNext(v, t) {
       .tooltip("Show the whole queue").on_click(() => openUpNext()).on_hover(trackHot("up-next"))
       .child(icon("queue", 12).when(isHot("up-next"), s => s.text_color(t.foreground))).child("Up next"));
   v.queue.forEach((q, i) => {
-    box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).items_center().rounded(4).cursor_pointer()
-      .hover(h => h.bg(t.hover)).tooltip("Skip to this song")
+    // No row tooltip (it would cover the rows below): a hovered row shows a play glyph at its end that carries it.
+    box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).gap(4).items_center().rounded(4).cursor_pointer()
+      .hover(h => h.bg(t.hover)).on_hover(trackHot(`next-${i}`))
       .on_click((_e, cx) => v.control("skip", cx, i + 1))
-      .child(label([q.title, q.artist].filter(Boolean).join(" — "), 12, t.muted)));
+      .child(div().flex_1().min_w(0).child(label([q.title, q.artist].filter(Boolean).join(" — "), 12, t.muted)))
+      .when(isHot(`next-${i}`), el => el.child(playSlot(`next-${i}-play`, "Skip to this song", t, 16))));
   });
   if (!v.queue.length) { box.child(label("Nothing queued", 12, t.dim)); }
   return box;

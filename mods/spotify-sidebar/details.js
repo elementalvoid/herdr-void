@@ -107,8 +107,16 @@ function play(uri, track) {
 }
 
 /**
- * A row's queue buttons (while hovered or once queued) and heart (while hovered or saved), as one
- * gapless group: a gap between them would show the row's tooltip instead.
+ * What a hovered row shows in place of its number (or tag): a play glyph carrying the row's tooltip.
+ * The tooltip lives here, not on the row, so it doesn't pop up over the rows below wherever the pointer is.
+ * @param {string} id @param {string} tip @param {Theme} t @param {number} width The slot it replaces.
+ * @param {boolean} [start] Left-align the glyph, where it replaces a left-aligned number (so it doesn't jump).
+ */
+export const playSlot = (id, tip, t, width, start = false) => h_flex().id(id).w(width).h(20).flex_none().items_center()
+  .when(!start, el => el.justify_center()).rounded(4).tooltip(tip).child(svg("mods/spotify-sidebar/play.svg").size(10).text_color(t.foreground));
+
+/**
+ * A row's queue buttons (while hovered or once queued) and heart (while hovered or saved), as one group.
  * @param {ReturnType<typeof detailsState>} s @param {string} uri @param {string} key @param {Theme} t
  */
 const rowButtons = (s, uri, key, t) => h_flex().flex_none().items_center()
@@ -167,9 +175,10 @@ export function detailsView(s, t) {
     s.tracks.forEach((x, i) => {
       const now = x.id === tr.id;
       body.child(h_flex().id(`trk-${i}`).h(24).flex_none().px(6).gap(8).items_center().rounded(4).cursor_pointer()
-        .hover(h => h.bg(t.hover)).tooltip("Play the album from this song").on_click(() => play(al.uri, x.uri))
+        .hover(h => h.bg(t.hover)).on_click(() => play(al.uri, x.uri))
         .on_hover(tracking(s, `trk-${i}`))
-        .child(div().w(20).flex_none().text_size(11).text_color(now ? t.accent : t.dim).child(String(x.track_number)))
+        .child(s.hover === `trk-${i}` ? playSlot(`trk-${i}-play`, "Play the album from this song", t, 20, true)
+          : div().w(20).flex_none().text_size(11).text_color(now ? t.accent : t.dim).child(String(x.track_number)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(now ? t.accent : t.foreground)
           .child(names(x.artists) === names(al.artists) ? x.name : `${x.name} — ${names(x.artists)}`))
         .child(rowButtons(s, x.uri, `trk-${i}`, t))
@@ -186,9 +195,9 @@ export function detailsView(s, t) {
     if (s.artist?.genres?.length) { body.child(div().text_size(12).text_color(t.muted).child(s.artist.genres.join(", "))); }
     s.others.forEach((a, i) => {
       body.child(h_flex().id(`alb-${i}`).h(24).flex_none().px(6).gap(8).items_center().rounded(4).cursor_pointer()
-        .hover(h => h.bg(t.hover)).tooltip(`Play this ${kindOf(a).toLowerCase()}`).on_click(() => play(a.uri))
+        .hover(h => h.bg(t.hover)).on_click(() => play(a.uri))
         .on_hover(tracking(s, `alb-${i}`))
-        .child(h_flex().w(52).flex_none().h(16).justify_center().items_center().rounded(3).border_1().border_color(t.border)
+        .child(s.hover === `alb-${i}` ? playSlot(`alb-${i}-play`, `Play this ${kindOf(a).toLowerCase()}`, t, 52) : h_flex().w(52).flex_none().h(16).justify_center().items_center().rounded(3).border_1().border_color(t.border)
           .text_size(10).text_color(a.album_type === "single" ? t.dim : t.muted).child(kindOf(a)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).child(a.name))
         .child(rowButtons(s, a.uri, `alb-${i}`, t))

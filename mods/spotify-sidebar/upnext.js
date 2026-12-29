@@ -9,7 +9,7 @@ import { api } from "./web.js";
 import { SONOS_KEY } from "./devices.js";
 import { sonosMove, sonosQueueAfter, sonosRemove } from "./sonos.js";
 import { likeButton, loadLikes } from "./like.js";
-import { tracking } from "./details.js";
+import { playSlot, tracking } from "./details.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -106,10 +106,10 @@ export function upNextView(s, t) {
       .text_size(11).text_color(t.muted).cursor_pointer().hover(h => h.bg(t.input).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { cx.stop_propagation(); editQueue(s, edit, cx); }).child(text);
     const row = h_flex().id(key).h(26).flex_none().px(6).gap(8).items_center().rounded(4).cursor_pointer()
-      .hover(h => h.bg(t.hover)).tooltip("Play this song now").on_click(() => skipTo(i)).on_hover(tracking(s, key))
-      .child(div().w(22).flex_none().text_size(11).text_color(t.dim).child(String(i + 1)))
+      .hover(h => h.bg(t.hover)).on_click(() => skipTo(i)).on_hover(tracking(s, key))
+      .child(hovered ? playSlot(`${key}-play`, "Play this song now", t, 22, true)
+        : div().w(22).flex_none().text_size(11).text_color(t.dim).child(String(i + 1)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).child([q.title, q.artist].filter(Boolean).join(" — ")));
-    // One gapless group: a gap between buttons would show the row's tooltip instead.
     const actions = h_flex().flex_none().items_center();
     const n = q.n;
     if (room && n && hovered) {
