@@ -432,8 +432,10 @@ export default class SpotifySidebar extends View {
         if (picked?.uri) { this.control("play-uri", cx, picked.uri, picked.track); }
         break;
       }
-      // A track added to the queue in the Search dialog: read Up next again.
+      // A track added to the queue in the Search or Details dialog: read Up next again.
       case "queue-changed": this.queueFor = null; await this.refresh(cx); break;
+      // Something liked or unliked in a dialog: forget what's known and ask again for the playing song.
+      case "liked-changed": this.liked.clear(); this.loadLiked(cx, this.player.track?.id); break;
       // Sign-in changed or a device was picked: read the player now rather than at the next poll.
       case "refresh": await this.refresh(cx); break;
       // From the device picker: it can't wait for the app itself (the popup closes when Spotify starts).

@@ -7,6 +7,7 @@ import { api, SpotifyError } from "./web.js";
 import { PLAY_KEY } from "./playlists.js";
 import { toHome, toResults } from "./results.js";
 import { queueButtons } from "./queue.js";
+import { likeButton } from "./like.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -81,7 +82,7 @@ function loadHome(s, cx) {
     }
     s.home = home.results;
     s.note = home.note;
-    for (const u of await likedOf(cx, s.home.filter(x => x.kind === "track").map(x => x.uri))) { s.liked.add(u); }
+    for (const u of await likedOf(cx, likeable(s.home))) { s.liked.add(u); }
     if (!s.field.value().trim()) { s.results = s.home; }
     cx.notify();
   });
@@ -103,7 +104,7 @@ function search(s, cx) {
       if (generation !== s.generation) { return; }
       s.results = toResults(r);
       s.error = "";
-      const liked = await likedOf(cx, s.results.filter(x => x.kind === "track").map(x => x.uri));
+      const liked = await likedOf(cx, likeable(s.results));
       if (generation !== s.generation) { return; }
       for (const u of liked) { s.liked.add(u); }
     } catch (e) {
@@ -115,7 +116,13 @@ function search(s, cx) {
   });
 }
 
-/** Which of these track URIs are in Liked Songs; none when the check fails. @param {Context} cx @param {string[]} uris */
+/** The songs' and albums' URIs, the rows with a heart. @param {Result[]} rows */
+const likeable = rows => rows.filter(x => x.kind !== "playlist").map(x => x.uri);
+
+/**
+ * Which of these songs and albums are in the library; none when the check fails.
+ * @param {Context} cx @param {string[]} uris Up to 40 (the API's limit): suggestions are at most 25, a search 10.
+ */
 async function likedOf(cx, uris) {
   if (!uris.length) { return new Set(); }
   try {
@@ -154,10 +161,9 @@ export function searchView(s, t) {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).text_color(t.foreground).child(r.name))
         .child(div().truncate().text_size(11).text_color(t.muted).child(r.detail)))
-      .when(s.liked.has(r.uri), el => el.child(svg("mods/spotify-sidebar/like-filled.svg").size(14).flex_none()
-        .text_color(t.accent)))
       // Playlists can't be queued on Spotify Connect (no API reads other people's playlist items).
-      .when(r.kind !== "playlist", el => el.child(queueButtons(s, r.uri, `q-${r.uri}`, t))));
+      .when(r.kind !== "playlist", el => el.child(queueButtons(s, r.uri, `q-${r.uri}`, t))
+        .child(likeButton(s, r.uri, `l-${r.uri}`, t))));
   }
   const q = s.field.value().trim();
   if (!s.results.length && !s.error) {

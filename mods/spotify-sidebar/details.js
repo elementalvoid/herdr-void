@@ -8,6 +8,7 @@ import { api } from "./web.js";
 import { PLAY_KEY } from "./playlists.js";
 import { coverAsset, downloadCover } from "./display.js";
 import { queueButtons } from "./queue.js";
+import { likeButton } from "./like.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -107,11 +108,6 @@ async function loadLiked(s, cx) {
   } catch { /* No hearts. */ }
 }
 
-/** The filled heart shown on a liked song or saved album. @param {string} uri @param {string} id @param {Theme} t */
-const heart = (uri, id, t) => h_flex().id(`liked-${id}`).flex_none().text_color(t.accent)
-  .tooltip(uri.startsWith("spotify:track:") ? "In Liked Songs" : "Saved in your library")
-  .child(svg("mods/spotify-sidebar/like-filled.svg").size(12));
-
 /** Shows the queue buttons on the row under the pointer. @param {ReturnType<typeof detailsState>} s @param {string} key */
 const tracking = (s, key) => (/** @type {boolean} */ hovered, /** @type {Context} */ cx) => {
   if (hovered) { s.hover = key; } else if (s.hover === key) { s.hover = null; } else { return; }
@@ -154,7 +150,7 @@ export function detailsView(s, t) {
     .child(v_flex().flex_1().min_w(0).gap(3)
       .child(h_flex().gap(6).items_center()
         .child(div().min_w(0).text_size(16).font_semibold().child(tr.name))
-        .when(s.liked.has(tr.uri), el => el.child(heart(tr.uri, "song", t))))
+        .child(likeButton(s, tr.uri, "song", t)))
       .child(div().text_size(13).text_color(t.foreground).child(names(tr.artists)))
       .child(div().text_size(12).text_color(t.muted).child(tr.album?.name ?? ""))
       .child(div().text_size(11).text_color(t.dim).child(facts))));
@@ -164,15 +160,16 @@ export function detailsView(s, t) {
     const kind = kindOf(al);
     body.child(h_flex().items_center().gap(8)
       .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().gap(6).items_end().child(heading(kind, t)).when(s.liked.has(al.uri), el => el.child(heart(al.uri, "album", t))))
+        .child(heading(kind, t))
         .child(div().text_size(12).text_color(t.muted).child(
-          [released(al.release_date, al.release_date_precision), `${al.total_tracks} tracks`,
+          [released(al.release_date, al.release_date_precision), `${al.total_tracks} track${al.total_tracks === 1 ? "" : "s"}`,
             clock(s.tracks.reduce((n, x) => n + (x.duration_ms ?? 0), 0))].filter(Boolean).join(" · "))))
       .child(h_flex().id("play-album").h(28).px(12).flex_none().items_center().gap(6).rounded(14).bg(t.accent)
         .text_size(12).text_color(t.accent_foreground).cursor_pointer().hover(h => h.opacity(0.85))
         .tooltip("Play the album from the start").on_click(() => play(al.uri))
         .child(svg("mods/spotify-sidebar/play.svg").size(12)).child(`Play ${kind.toLowerCase()}`))
-      .child(queueButtons(s, al.uri, "album", t)));
+      .child(queueButtons(s, al.uri, "album", t))
+      .child(likeButton(s, al.uri, "album", t)));
     s.tracks.forEach((x, i) => {
       const now = x.id === tr.id;
       body.child(h_flex().id(`trk-${i}`).h(24).flex_none().px(6).gap(8).items_center().rounded(4).cursor_pointer()
@@ -182,7 +179,7 @@ export function detailsView(s, t) {
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(now ? t.accent : t.foreground)
           .child(names(x.artists) === names(al.artists) ? x.name : `${x.name} — ${names(x.artists)}`))
         .when(s.hover === `trk-${i}` || s.queued.has(x.uri), el => el.child(queueButtons(s, x.uri, `trk-${i}`, t)))
-        .when(s.liked.has(x.uri), el => el.child(heart(x.uri, `trk-${i}`, t)))
+        .when(s.hover === `trk-${i}` || s.liked.has(x.uri), el => el.child(likeButton(s, x.uri, `trk-${i}`, t)))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(clock(x.duration_ms))));
     });
     for (const c of al.copyrights ?? []) {
@@ -202,7 +199,7 @@ export function detailsView(s, t) {
           .text_size(10).text_color(a.album_type === "single" ? t.dim : t.muted).child(kindOf(a)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).child(a.name))
         .when(s.hover === `alb-${i}` || s.queued.has(a.uri), el => el.child(queueButtons(s, a.uri, `alb-${i}`, t)))
-        .when(s.liked.has(a.uri), el => el.child(heart(a.uri, `alb-${i}`, t)))
+        .when(s.hover === `alb-${i}` || s.liked.has(a.uri), el => el.child(likeButton(s, a.uri, `alb-${i}`, t)))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(a.release_date?.slice(0, 4) ?? "")));
     });
   }
