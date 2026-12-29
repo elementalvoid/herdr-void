@@ -61,13 +61,15 @@ function marquee(v, id, text, size, color, { bold = false } = {}) {
  * @param {Theme} t @param {string} id @param {string} title @param {(cx: Context) => void} action @param {ButtonOptions} [opts]
  */
 function button(t, id, title, action, { glyph, size = 24, primary = false, disabled = false, pressed = false, text, tooltip = true } = {}) {
-  let el = h_flex().id(id).h(size).flex_none().items_center().justify_center().rounded(primary ? size / 2 : 5)
+  // Over the art (t.backing set): a dark circle behind each glyph, so it reads on bright covers.
+  let el = h_flex().id(id).h(size).flex_none().items_center().justify_center().rounded(primary || t.backing ? size / 2 : 5)
     .text_size(12).gap(6).text_color(primary ? t.accent_foreground : t.foreground)
     .role("button").accessibility_label(title);
   if (tooltip) { el = el.tooltip(title); }
   el = text ? el.px(8) : el.w(size);
   if (primary) { el = el.bg(t.accent); }
   else if (pressed) { el = el.bg(t.hover); }
+  else if (t.backing) { el = el.bg(t.backing); }
   if (glyph) { el = el.child(icon(glyph, size >= 36 ? 19 : 14).when(glyph === "spinner", s => s.text_color(t.working).spin(900))); }
   if (text) { el = el.child(text); }
   if (disabled) { return el.opacity(0.4); }
@@ -196,9 +198,10 @@ function clock(seconds) {
  */
 export const upNextHeight = v => v.player.track ? 14 + 1 + Math.max(1, v.queue.length) * 21 : 0;
 
-// Controls drawn over the art: white on a dark scrim, whatever the theme.
+// Controls drawn over the art: white on a dark scrim, whatever the theme. Each also sits on its own
+// dark circle (backing), darker on hover: a lighter hover would wash the white glyph out on bright art.
 /** @param {Theme} t @returns {Theme} */
-const overArt = t => ({ ...t, foreground: "#ffffff", hover: "#ffffff26", accent: "#ffffff", accent_foreground: "#000000" });
+const overArt = t => ({ ...t, foreground: "#ffffff", backing: "#00000073", hover: "#000000c0", accent: "#ffffff", accent_foreground: "#000000" });
 
 /** @param {Mini} v @param {Theme} t */
 export function panel(v, t) {
