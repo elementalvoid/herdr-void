@@ -1,0 +1,135 @@
+// Choose the two spaces last-space toggles between (shared "last-space.pair").
+// Type to fuzzy-filter. ↑/↓ moves the selection; typing always goes to the filter.
+// Enter or click toggles a space in the pair. When full, a new pick replaces pair[0]
+// (the one you left, per main.js's [left, arrived] order). Esc closes.
+// A plain class main.js drives when opened as a dialog with props {pick: true}.
+// The filter is drawn here, not a gpui-base Input: Input eats ↑/↓ before on_key_down sees them.
+import { div } from "gpui-kit";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { spaces, props, closeOverlay, shared, setShared, theme } from "herdr";
+import { fuzzy } from "./fuzzy.js";
+
+export class Pick {
+  /** @param {any} cx */
+  constructor(cx) {
+    this.at = 0;
+    this.filter = "";
+    this.scroll = ScrollHandle.new();
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+  }
+
+  /** @param {string[]} pair */
+  choices(pair) {
+    // The current space is listed too, so it can be toggled in or out of the pair.
+    // Alphabetical; with a filter, score wins and ties stay alphabetical (sort is stable).
+    // The pair's spaces go first either way.
+    const all = [...spaces()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+    const list = this.filter ? all
+      .map((s) => ({ s, score: fuzzy(this.filter, s.name) }))
+      .filter((x) => x.score >= 0)
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.s) : all;
+    return list.sort((a, b) => Number(pair.includes(b.id)) - Number(pair.includes(a.id)));
+  }
+
+  /** The pair's spaces that are still open. @returns {string[]} */
+  pair() {
+    const ids = spaces().map((s) => s.id);
+    const p = shared("last-space.pair");
+    return Array.isArray(p) ? p.filter((id) => ids.includes(id)) : [];
+  }
+
+  /** @param {import("herdr").SpaceInfo | undefined} s */
+  toggle(s) {
+    if (!s) return;
+    const p = this.pair();
+    const next = p.includes(s.id) ? p.filter((id) => id !== s.id) : [...p, s.id].slice(-2);
+    setShared("last-space.pair", next);
+    // The row moves when pinned or unpinned; keep the cursor on it.
+    this.at = this.choices(next).findIndex((x) => x.id === s.id);
+  }
+
+  /** What Enter does to row `s`. @param {import("herdr").SpaceInfo} s @param {string[]} pair */
+  hint(s, pair) {
+    if (pair.includes(s.id)) return "↵ remove";
+    if (pair.length < 2) return "↵ add";
+    return `↵ replace ${spaces().find((x) => x.id === pair[0])?.name}`;
+  }
+
+  render() {
+    // theme() is typed as plain strings; the color setters want `#...`.
+    const t = /** @type {Record<string, any>} */ (theme());
+    const pair = this.pair();
+    const list = this.choices(pair);
+    this.at = Math.max(0, Math.min(this.at, list.length - 1));
+    return v_flex()
+      .id("last-space-pick")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        const m = e.modifiers;
+        if (e.key === "escape") closeOverlay(props().overlay);
+        else if (e.key === "enter") this.toggle(list[this.at]);
+        else if (e.key === "down" || e.key === "up") {
+          if (list.length) this.at = (this.at + (e.key === "down" ? 1 : list.length - 1)) % list.length;
+        } else if (e.key === "backspace") {
+          this.filter = m.platform || m.alt ? "" : this.filter.slice(0, -1);
+          this.at = 0;
+        } else if (e.key_char && !m.platform && !m.control) {
+          this.filter += e.key_char;
+          this.at = 0;
+        } else return;
+        this.scroll.scroll_to_item(this.at);
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .size_full()
+      .min_h(0)
+      .p(18)
+      .gap(10)
+      .bg(t.popover)
+      .rounded(16)
+      .border_1()
+      .border_color(t.border)
+      .overflow_hidden()
+      .text_size(13)
+      .child(
+        h_flex().flex_none().items_center().justify_between()
+          .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Toggle between…"))
+          .child(div().text_size(11).text_color(t.dim).child(`${pair.length}/2 selected`)),
+      )
+      .child(
+        h_flex().h(32).flex_none().px(10).items_center().rounded(8).border_1()
+          .border_color(t.accent).bg(t.background)
+          .child(div().text_color(t.foreground).child(this.filter))
+          .child(div().text_color(t.accent).child("▏"))
+          .when(!this.filter, (el) => el.child(div().text_color(t.dim).child("Filter spaces…"))),
+      )
+      .child(
+        v_flex().id("lsp-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).gap(2).children(
+          list.length
+            ? list.map((s, i) =>
+                h_flex().id(`lsp-${s.id}`).h(30).px(10).items_center().rounded(6).cursor_pointer()
+                  .text_color(t.foreground)
+                  // Some themes (nord-dark) make hover and selected the same color as popover.
+                  .when(i === this.at, (el) => el.bg(/** @type {any} */ (`${t.accent}40`)))
+                  .hover((st) => st.bg(t.input))
+                  .on_click(() => this.toggle(s))
+                  .child(div().w(18).flex_none().text_color(t.accent).child(pair.includes(s.id) ? "●" : ""))
+                  .child(div().flex_1().truncate().child(s.name))
+                  .when(s.active, (el) => el.child(div().text_size(11).text_color(t.dim).mr(8).child("current")))
+                  .child(div().text_size(11).text_color(t.dim).child(s.machine ?? ""))
+                  // What Enter does to this row.
+                  .when(i === this.at, (el) => el.child(div().ml(8).text_size(11).text_color(t.dim).child(this.hint(s, pair)))))
+            : [div().text_color(t.muted).child(this.filter ? "No matches." : "No spaces open.")],
+        ),
+      )
+      .child(div().h(1).flex_none().bg(t.border))
+      .child(
+        h_flex().flex_none().gap(12).text_size(11).children(
+          [["type", "filter"], ["↑/↓", "move"], ["enter", "toggle"], ["esc", "close"]].map(([k, label]) =>
+            h_flex().gap(4).child(div().text_color(t.accent).child(k)).child(div().text_color(t.dim).child(label))),
+        ),
+      );
+  }
+}
