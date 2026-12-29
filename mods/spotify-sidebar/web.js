@@ -20,6 +20,8 @@ const API = "https://api.spotify.com/v1";
 const SCOPES = [
   "user-read-playback-state", "user-modify-playback-state", "user-library-read", "user-library-modify",
   "playlist-read-private", "playlist-read-collaborative",
+  // Search's suggestions before typing.
+  "user-read-recently-played", "user-top-read",
 ];
 
 /** @type {Session | null | undefined} undefined: not read from the Keychain yet. */

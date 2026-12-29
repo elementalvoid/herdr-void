@@ -20,7 +20,7 @@ Top to bottom, in a column with 10 px side padding, 10 px top padding and 8 px g
 **Dialogs**: these are the same mod opened as overlays.
 - **Spotify settings** (440×400): Client ID field, the redirect URI with Copy, and Account (Sign in / Copy link / Sign out).
 - **Playlists** (380×480): a filter field and up to 200 of your playlists, each with a colored tile, the owner and the track count. The one playing is in `accent`.
-- **Search** (420×520): a field and sections for Songs, Albums and Playlists (5 each), each headed by an icon. Songs have a "+ Queue" button.
+- **Search** (420×520): a field and sections for Songs, Albums and Playlists (5 each), each headed by an icon. Songs have a "+ Queue" button. Before typing it shows suggestions: "Recently played" (5 songs), "Your top songs" (5, last 4 weeks), and "For fans of <artist>" for 3 random artists of your top 10 (their own albums, up to 3, and 2 playlists from searching their name). Each item shows once. Suggestions are cached for 10 minutes across openings; a failed load isn't cached. A 403 (a sign-in from before the history scopes) shows "Sign in again in Spotify settings…" under them.
 - **Play on** (a 260×240 popup at the pointer): the list of devices.
 
 Playlists and Search show the Spotify logo in their header.
@@ -64,6 +64,7 @@ Playlists and Search show the Spotify logo in their header.
   - `main.js`: the View. It holds the player state, the poll loop, the command queue and the cover download, and picks a dialog view from `props().view`: `settings`, `devices`, `playlists` or `search`.
   - `views.js`: the panel.
   - `web.js`: sign-in, tokens and `api()`.
+  - `results.js`: pure mapping of search answers and suggestions to Search rows (`toResults`, `toHome`), tested by `results.test.mjs`.
   - `player.js`: pure mapping of `/me/player`, the repeat cycle, device choice, Sonos parsing and building (topology, a room's player, its queue, PlayMode, `AddURIToQueue` items), and Spotify Connect ZeroConf parsing (`connectServices`, `connectDevice`). `player.test.mjs` tests it with `node`, using answers captured from a Sonos Five.
   - `sonos.js`: Sonos discovery, reads and UPnP commands. Discovery runs `dns-sd -Z _sonos._tcp` for 2 s (it never exits by itself), then asks the first speaker that answers for `ZoneGroupTopology GetZoneGroupState`: every room, its coordinator's IP and UUID. That map is cached; it is rebuilt when a room is missing or the picker is stale (at most once a minute) or a command fails.
   - `connect.js`: the LAN scan for the picker. One 2 s `dns-sd -Z _spotify-connect._tcp` browse gives each device's host, port (SRV) and path (TXT `CPath`); then `GET <path>?action=getInfo` on all of them at once with `curl -4` (an ecobee drops IPv6). The name is `remoteName`, else `aliases[0].name`, else brand and model.
@@ -76,7 +77,7 @@ Playlists and Search show the Spotify logo in their header.
 - **Commands in `main.js`**: `onCommand()` routes mod commands; `control()` resolves key-style ones (louder/quieter/toggle), and each command's request comes from the `BUILDERS` table (its Web API call, its optimistic change, the `script` sent to the desktop app while a restricted device plays, and the `upnp` command sent to a Sonos room, which defaults to `script`).
 - **Lint**: clean under pi-lens's Biome config, its ast-grep rules, oxlint and typos. Built-in imports stay bare (`"os"`, `"crypto"`, `"buffer"`, `"fs/promises"`) because Herdr's runtime rejects `node:` names (`cannot resolve module node:os`, tested); the files say so in their suppressions.
 - **Spotify app**: you create it at developer.spotify.com/dashboard, with the redirect URI `http://127.0.0.1:43117/callback` and the Web API enabled. The Client ID goes in the settings dialog, which saves it to `data/spotify-sidebar/config.json`. There is no client secret.
-- **Sign-in**: PKCE. The scopes are `user-read-playback-state`, `user-modify-playback-state`, `user-library-read`, `user-library-modify`, `playlist-read-private` and `playlist-read-collaborative`. The callback is caught by `sh` + `nc -l 127.0.0.1 43117` (looping past stray connections, up to 5 min). The browser opens with `open`; Copy link puts the URL on the clipboard for another profile. Tokens are stored in the Keychain with `security` (service `herdr-spotify-sidebar`, account = Client ID) and refreshed 60 s before expiry.
+- **Sign-in**: PKCE. The scopes are `user-read-playback-state`, `user-modify-playback-state`, `user-library-read`, `user-library-modify`, `playlist-read-private`, `playlist-read-collaborative`, `user-read-recently-played` and `user-top-read` (the last two for Search's suggestions). The callback is caught by `sh` + `nc -l 127.0.0.1 43117` (looping past stray connections, up to 5 min). The browser opens with `open`; Copy link puts the URL on the clipboard for another profile. Tokens are stored in the Keychain with `security` (service `herdr-spotify-sidebar`, account = Client ID) and refreshed 60 s before expiry.
 - **Errors in `api()`**:
   - 401: refresh once, then sign out.
   - 429 with `QUOTA_EXCEEDED`: stop calling until the mod reloads.
