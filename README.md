@@ -2,6 +2,8 @@
 
 My [Herdr](https://herdr.dev) config: the `void` layout, its mods, themes, keys and settings.
 
+![The void layout](void-screenshot.png)
+
 This repo is checked out **as** `~/.config/herdr-app`. `.gitignore` tracks only the paths it lists; everything else there belongs to Herdr.
 
 | Path | What it does |

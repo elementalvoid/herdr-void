@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/void-screenshot.png
 !/AGENTS.local.md
 !/keys.json
 !/settings.json
