@@ -1,4 +1,32 @@
+# ~/.config/herdr-app is this checkout. Track only what's listed; Herdr owns the rest.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/AGENTS.local.md
+!/keys.json
+!/settings.json
+!/skills/
+
+!/layouts/
+/layouts/*
+!/layouts/void.json
+
+!/themes/
+/themes/*
+!/themes/nord-dark.json
+!/themes/nord-light.json
+
+!/mods/
+/mods/*
+!/mods/last-space/
+!/mods/sheet-pane-middle-paste/
+!/mods/spotify-sidebar/
+!/mods/void-peek/
+!/mods/void-side/
+!/mods/void-tabs/
+!/mods/void-toast/
+
 # Rewritten by Herdr on every start.
 gpui-kit.d.ts
 jsconfig.json
-.ruff_cache/
