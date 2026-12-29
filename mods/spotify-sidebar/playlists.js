@@ -25,7 +25,7 @@ const message = e => String(e instanceof Error ? e.message : e);
 
 /** @param {string | undefined} context The URI playing now, highlighted in the list. */
 export function openPlaylists(context) {
-  openOverlay({ mod: "spotify-sidebar", kind: "dialog", props: { view: "playlists", context: context ?? null }, width: 380, height: 480 });
+  openOverlay({ mod: "spotify-sidebar", kind: "dialog", props: { view: "playlists", context: context ?? null }, width: 460, height: 520 });
 }
 
 /** @param {any} p @returns {Playlist} */
@@ -147,7 +147,7 @@ const HUES = ["#2b594b", "#61455b", "#635035", "#355269", "#564a70"];
 /** @param {ReturnType<typeof playlistsState>} s @param {Theme} t */
 export function playlistsView(s, t) {
   const playing = props()?.context;
-  const list = v_flex().id("playlists").flex_1().min_h(0).overflow_y_scrollbar();
+  const list = v_flex().id("playlists").flex_1().min_h(0).pr(12).overflow_y_scrollbar().mode("always");
   const shown = visible(s);
   for (const p of shown) {
     const hue = HUES[[...p.uri].reduce((n, c) => n + c.charCodeAt(0), 0) % HUES.length];

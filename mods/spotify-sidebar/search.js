@@ -6,6 +6,7 @@ import { closeOverlay, openOverlay, props, run, setShared } from "herdr";
 import { api, SpotifyError } from "./web.js";
 import { PLAY_KEY } from "./playlists.js";
 import { toHome, toResults } from "./results.js";
+import { queueButtons } from "./queue.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -23,7 +24,7 @@ const HOME_TTL_MS = 10 * 60000;
 let home = null;
 
 export function openSearch() {
-  openOverlay({ mod: "spotify-sidebar", kind: "dialog", props: { view: "search" }, width: 420, height: 520 });
+  openOverlay({ mod: "spotify-sidebar", kind: "dialog", props: { view: "search" }, width: 540, height: 560 });
 }
 
 /** @param {Context} cx */
@@ -36,8 +37,8 @@ export function searchState(cx) {
     error: "",
     /** Bumped per keystroke; an older search's answer is dropped. */
     generation: 0,
-    /** @type {Set<string>} Tracks added to the queue from this dialog. */
-    queued: new Set(),
+    /** @type {Map<string, "busy" | "done">} Songs and albums queued from this dialog. */
+    queued: new Map(),
     /** @type {Set<string>} Result tracks saved in Liked Songs. */
     liked: new Set(),
     /** @type {Result[] | null} Suggestions shown before typing; null while loading. */
@@ -131,19 +132,6 @@ function play(r) {
   closeOverlay(props().overlay);
 }
 
-/** @param {ReturnType<typeof searchState>} s @param {Result} r @param {Context} cx */
-function enqueue(s, r, cx) {
-  s.error = "";
-  cx.spawn(async cx => {
-    try {
-      await api(cx, "POST", "/me/player/queue", { query: { uri: r.uri } });
-      s.queued.add(r.uri);
-      run("spotify-sidebar.queue-changed");
-    } catch (e) { s.error = message(e); }
-    cx.notify();
-  });
-}
-
 /** @type {Record<Result["kind"], string>} */
 const HEADINGS = { track: "Songs", album: "Albums", playlist: "Playlists" };
 /** @type {Record<Result["kind"], string>} */
@@ -151,7 +139,7 @@ const ICONS = { track: "play", album: "record-icon", playlist: "playlist" };
 
 /** @param {ReturnType<typeof searchState>} s @param {Theme} t */
 export function searchView(s, t) {
-  const list = v_flex().id("results").flex_1().min_h(0).overflow_y_scrollbar();
+  const list = v_flex().id("results").flex_1().min_h(0).pr(12).overflow_y_scrollbar().mode("always");
   /** @type {string | null} */
   let section = null;
   for (const r of s.results) {
@@ -161,7 +149,6 @@ export function searchView(s, t) {
       list.child(h_flex().px(6).pt(8).pb(2).gap(6).items_center().text_size(11).text_color(t.dim)
         .child(svg(`mods/spotify-sidebar/${ICONS[r.kind]}.svg`).size(12)).child(heading));
     }
-    const queued = s.queued.has(r.uri);
     list.child(h_flex().id(`r-${r.uri}`).h(40).flex_none().px(6).gap(10).items_center().rounded(6).cursor_pointer()
       .hover(h => h.bg(t.hover)).on_click(() => play(r))
       .child(v_flex().flex_1().min_w(0)
@@ -169,11 +156,8 @@ export function searchView(s, t) {
         .child(div().truncate().text_size(11).text_color(t.muted).child(r.detail)))
       .when(s.liked.has(r.uri), el => el.child(svg("mods/spotify-sidebar/like-filled.svg").size(14).flex_none()
         .text_color(t.accent)))
-      .when(r.kind === "track", el => el.child(h_flex().id(`q-${r.uri}`).h(24).px(8).flex_none().items_center().rounded(5)
-        .text_size(11).text_color(queued ? t.accent : t.muted).tooltip(queued ? "Added to the queue" : "Add to the queue")
-        .when(!queued, b => b.cursor_pointer().hover(h => h.bg(t.raised).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); enqueue(s, r, cx); }))
-        .child(queued ? "Queued" : "+ Queue"))));
+      // Playlists can't be queued on Spotify Connect (no API reads other people's playlist items).
+      .when(r.kind !== "playlist", el => el.child(queueButtons(s, r.uri, `q-${r.uri}`, t))));
   }
   const q = s.field.value().trim();
   if (!s.results.length && !s.error) {

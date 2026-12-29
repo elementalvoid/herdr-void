@@ -7,6 +7,7 @@ import { formatShortcut } from "./shortcut.js";
 import { openSettings } from "./settings.js";
 import { openPlaylists } from "./playlists.js";
 import { openSearch } from "./search.js";
+import { openDetails } from "./details.js";
 import { deviceIcon, deviceName } from "./devices.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -221,8 +222,11 @@ export function panel(v, t) {
     .child(sleeve.size_full())
     .when(showControls && !s.signin, el => el.child(h_flex().absolute().top(0).left(0).size_full().bg("#0000008c")
       .items_center().justify_center().child(c.group)
-      .child(h_flex().absolute().top(6).left(0).w_full().justify_center().child(button(overArt(t), "open", "Open album in Spotify",
-        cx => v.openAlbum(cx), { glyph: "open", size: 30, disabled: !v.mac || !track })))
+      .child(h_flex().absolute().top(6).left(0).w_full().justify_center().gap(4)
+        .child(button(overArt(t), "open", "Open album in Spotify", cx => v.openAlbum(cx), { glyph: "open", size: 30, disabled: !v.mac || !track }))
+        // Details need a track URI; an episode has none.
+        .child(button(overArt(t), "details", "Song details", () => openDetails(String(track?.id)),
+          { glyph: "info", size: 30, disabled: !track?.id?.startsWith("spotify:track:") })))
       .child(div().absolute().top(6).left(6).child(button(overArt(t), "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 30 })))
       .child(div().absolute().top(6).right(6).child(c.like))
       .child(div().absolute().bottom(6).left(6).child(c.shuffle))

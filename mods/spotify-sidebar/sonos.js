@@ -120,19 +120,30 @@ export async function sonosUpNext(name, count) {
 /**
  * Adds a Spotify URI to the queue through the household's Spotify account. Sonos numbers linked
  * accounts and no UPnP call lists them, so try the one that worked last, then 1–12.
- * @param {string} ip @param {string} uri
+ * @param {string} ip @param {string} uri @param {number} [at] The queue position (1-based) to insert at; 0 or omitted: the end.
  */
-async function enqueue(ip, uri) {
+async function enqueue(ip, uri, at = 0) {
   if (!sonosEnqueue(uri, 1)) { throw new Error("Sonos can't play this from the sidebar: only songs, albums and playlists."); }
   for (const sn of new Set([account, ...Array.from({ length: 12 }, (_, i) => i + 1)].filter(Boolean))) {
     const item = /** @type {{ uri: string, meta: string }} */ (sonosEnqueue(uri, sn));
     try {
       const added = await soap(ip, "AVTransport", "AddURIToQueue", `${INSTANCE}<EnqueuedURI>${escapeXml(item.uri)}</EnqueuedURI>`
-        + `<EnqueuedURIMetaData>${escapeXml(item.meta)}</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>`);
+        + `<EnqueuedURIMetaData>${escapeXml(item.meta)}</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>${at}</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>${at ? 1 : 0}</EnqueueAsNext>`);
       if (Number(/<NumTracksAdded>(\d+)/.exec(added)?.[1]) > 0) { account = sn; return; }
     } catch { /* Another account number, or Spotify isn't linked: try the next. */ }
   }
   throw new Error("Sonos couldn't play it from Spotify. Add Spotify in the Sonos app (Settings → Services & Voice), then try again.");
+}
+
+/**
+ * Adds a song or album to the room's queue: right after the playing song (`next`), else at the end.
+ * Outside the queue (the room plays something else) both go to the end.
+ * @param {string} name @param {string} uri @param {boolean} next
+ */
+export async function sonosAdd(name, uri, next) {
+  const r = await room(name);
+  const at = next ? await trackNumber(r.ip) : 0;
+  await enqueue(r.ip, uri, at && at + 1);
 }
 
 /**

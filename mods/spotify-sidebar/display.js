@@ -1,3 +1,16 @@
+import { appHome, exec } from "herdr";
+import * as fs from "fs/promises";
+
+// Album art: the API gives an i.scdn.co URL, but fetch() here reads text only, so curl saves the image.
+/** Saves the cover at `path` (an asset path from coverAsset) unless it's there already. @param {string} url @param {string} path */
+export async function downloadCover(url, path) {
+  const file = `${appHome()}/${path}`;
+  if (await fs.exists(file)) { return; }
+  await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
+  const r = await exec("curl", ["-fsSL", "--max-time", "15", "-o", file, url], { timeout: 20000 });
+  if (r.code !== 0 || !await fs.exists(file)) { throw new Error("Artwork unavailable."); }
+}
+
 /** FNV-1a, 32 bits, as 8 hex digits. @param {string} s @param {number} seed */
 const fnv = (s, seed) => {
   let h = seed;

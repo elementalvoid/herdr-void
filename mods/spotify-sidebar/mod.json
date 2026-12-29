@@ -16,6 +16,11 @@
       "title": "Spotify search",
       "command": "spotify-sidebar.search",
       "words": "spotify find song album"
+    },
+    {
+      "title": "Spotify song details",
+      "command": "spotify-sidebar.details",
+      "words": "spotify album artist year info"
     }
   ]
 }

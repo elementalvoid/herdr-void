@@ -14,7 +14,7 @@ const directory = () => `${appHome()}/data/spotify-sidebar`;
 const message = e => String(e instanceof Error ? e.message : e);
 
 export function openSettings() {
-  openOverlay({ mod: "spotify-sidebar", kind: "dialog", props: { view: "settings" }, width: 440, height: 400 });
+  openOverlay({ mod: "spotify-sidebar", kind: "dialog", props: { view: "settings" }, width: 480, height: 400 });
 }
 
 /**

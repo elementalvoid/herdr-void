@@ -208,7 +208,7 @@ export function devicesView(s, t, _cx) {
   const root = v_flex().id("spotify-devices").size_full().min_h(0).p(6).gap(2).bg(t.popover).text_color(t.foreground)
     .child(div().px(8).py(4).text_size(11).text_color(t.muted).child("Play on"));
   if (s.list === null) { return root.child(div().px(8).text_size(12).text_color(t.muted).child("Looking for devices…")); }
-  const list = v_flex().id("devices").flex_1().min_h(0).overflow_y_scrollbar();
+  const list = v_flex().id("devices").flex_1().min_h(0).pr(12).overflow_y_scrollbar().mode("always");
   for (const d of s.list) {
     const active = d.is_active && !s.room;
     list.child(h_flex().id(`device-${d.id}`).h(32).flex_none().px(8).gap(10).items_center().rounded(6)

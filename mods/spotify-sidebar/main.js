@@ -5,12 +5,13 @@ import { appHome, checking, exec, nextCommand, notify, openOverlay, props, run, 
 import * as fs from "fs/promises";
 // ast-grep-ignore: enforce-node-protocol-js -- Herdr's mod runtime resolves only bare built-in names ("node:os" fails to load).
 import { platform } from "os"; // pi-lens-ignore: enforce-node-protocol-js
-import { coverAsset } from "./display.js";
+import { coverAsset, downloadCover } from "./display.js";
 import { upNextHeight, panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
 import { CONNECT_KEY, SONOS_KEY, devicesState, devicesView, isThisComputer, leaveSonos, loadComputerNames, transfer } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
 import { openSearch, searchState, searchView } from "./search.js";
+import { detailsState, detailsView, openDetails } from "./details.js";
 import { api } from "./web.js";
 import { nextRepeat, pickDevice, playMode, playlistOf, toPlayer } from "./player.js";
 import { isSonosRoom, sonos, sonosRead, sonosUpNext } from "./sonos.js";
@@ -25,16 +26,6 @@ const message = e => String(e instanceof Error ? e.message : e);
 // These need a device that's already playing something.
 const NEEDS_PLAYBACK = new Set(["previous", "next", "volume", "seek", "shuffle", "repeat", "pause"]);
 const transportKeys = ["toggle", "play", "pause", "previous", "next", "louder", "quieter", "like", "shuffle", "repeat"];
-
-// Album art: the API gives an i.scdn.co URL, but fetch() here reads text only, so curl saves the image.
-/** Saves the cover at `path` (an asset path from coverAsset) unless it's there already. @param {string} url @param {string} path */
-async function downloadCover(url, path) {
-  const file = `${appHome()}/${path}`;
-  if (await fs.exists(file)) { return; }
-  await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
-  const r = await exec("curl", ["-fsSL", "--max-time", "15", "-o", file, url], { timeout: 20000 });
-  if (r.code !== 0 || !await fs.exists(file)) { throw new Error("Artwork unavailable."); }
-}
 
 // Only the current cover and the next song's are kept (Spotify's terms: cache content only as strictly necessary).
 /** @param {(string | null)[]} keep Asset paths. */
@@ -124,6 +115,7 @@ export default class SpotifySidebar extends View {
     if (view === "devices") { this.devices = devicesState(cx); return; }
     if (view === "playlists") { this.playlists = playlistsState(cx); return; }
     if (view === "search") { this.search = searchState(cx); return; }
+    if (view === "details") { this.details = detailsState(cx); return; }
     // block: the layout block id the docked player resizes to fit.
     /** @type {string | undefined} */
     this.dock = (props())?.block;
@@ -433,6 +425,7 @@ export default class SpotifySidebar extends View {
       case "settings": openSettings(); break;
       case "playlists": openPlaylists(this.player.context); break;
       case "search": openSearch(); break;
+      case "details": if (this.player.track?.id?.startsWith("spotify:track:")) { openDetails(this.player.track.id); } break;
       // From the Playlists dialog: the playlist it left in PLAY_KEY.
       case "play-picked": {
         const picked = /** @type {{ uri?: string, track?: string } | undefined} */ (shared(PLAY_KEY));
@@ -673,6 +666,7 @@ export default class SpotifySidebar extends View {
     if (this.devices) { return devicesView(this.devices, t, cx); }
     if (this.playlists) { return playlistsView(this.playlists, t); }
     if (this.search) { return searchView(this.search, t); }
+    if (this.details) { return detailsView(this.details, t); }
     return panel(this, t);
   }
 }
