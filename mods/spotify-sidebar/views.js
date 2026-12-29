@@ -218,6 +218,9 @@ export function panel(v, t) {
   // Only presses of the art's own buttons keep it up; volume and seek sends must not flash it.
   const showControls = v.coverHovered || ART_BUTTONS.has(v.pressed ?? "");
   const c = controls(v, overArt(t));
+  // A dialog opening over the pointer swallows the cover's hover-out: hide the controls when one opens.
+  /** @param {() => void} open @returns {(cx: Context) => void} */
+  const dialog = open => cx => { v.coverHovered = false; cx.notify(); open(); };
   const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()
     // No tooltip when signed in: it would pop up as the pointer leaves a control over the art.
     .when(Boolean(s.signin), el => el.cursor_pointer().tooltip("Sign in to Spotify").on_click(() => openSettings()))
@@ -228,9 +231,9 @@ export function panel(v, t) {
       .child(h_flex().absolute().top(6).left(0).w_full().justify_center().gap(4)
         .child(button(overArt(t), "open", "Open album in Spotify", cx => v.openAlbum(cx), { glyph: "open", size: 30, disabled: !v.mac || !track }))
         // Details need a track URI; an episode has none.
-        .child(button(overArt(t), "details", "Song details", () => openDetails(String(track?.id)),
+        .child(button(overArt(t), "details", "Song details", dialog(() => openDetails(String(track?.id))),
           { glyph: "info", size: 30, disabled: !track?.id?.startsWith("spotify:track:") })))
-      .child(div().absolute().top(6).left(6).child(button(overArt(t), "settings", "Spotify settings", () => openSettings(), { glyph: "settings", size: 30 })))
+      .child(div().absolute().top(6).left(6).child(button(overArt(t), "settings", "Spotify settings", dialog(openSettings), { glyph: "settings", size: 30 })))
       .child(div().absolute().top(6).right(6).child(c.like))
       .child(div().absolute().bottom(6).left(6).child(c.shuffle))
       .child(div().absolute().bottom(6).right(6).child(c.repeat))));
