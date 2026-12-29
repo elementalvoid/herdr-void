@@ -209,16 +209,15 @@ export function panel(v, t) {
   const root = v_flex().id("spotify-panel").size_full().min_h(0).px(10).pt(10).gap(8).bg(t.chrome).text_color(t.foreground)
     .on_size_change((size, cx) => v.resized(size, cx))
     .on_hover((hovered, cx) => { v.hovered = hovered; if (hovered) { v.wakeOnHover();  }cx.notify(); });
-  // Full-width square art; clicking it opens Spotify (or settings, signed out). Controls show over it on hover.
+  // Full-width square art; signed out, clicking it opens settings. Controls show over it on hover.
   const sleeve = v.cover ? image(v.cover) : image("mods/spotify-sidebar/record.svg");
   // Only presses of the art's own buttons keep it up; volume and seek sends must not flash it.
   const showControls = v.coverHovered || ART_BUTTONS.has(v.pressed ?? "");
   const c = controls(v, overArt(t));
   const art = div().id("cover").relative().w_full().h(v.coverSize()).flex_none().rounded(6).overflow_hidden()
     // No tooltip when signed in: it would pop up as the pointer leaves a control over the art.
-    .cursor_pointer().when(Boolean(s.signin), el => el.tooltip("Sign in to Spotify"))
+    .when(Boolean(s.signin), el => el.cursor_pointer().tooltip("Sign in to Spotify").on_click(() => openSettings()))
     .on_hover((hovered, cx) => { v.coverHovered = hovered; cx.notify(); })
-    .on_click((_e, cx) => s.signin ? openSettings() : v.openUri(null, cx))
     .child(sleeve.size_full())
     .when(showControls && !s.signin, el => el.child(h_flex().absolute().top(0).left(0).size_full().bg("#0000008c")
       .items_center().justify_center().child(c.group)

@@ -628,18 +628,6 @@ export default class SpotifySidebar extends View {
     openOverlay({ mod: MOD, kind: "popup", props: { view: "devices", current: this.player.device ?? null }, width: 280, height: 340 });
   }
 
-  /** @param {string | null} uri @param {Context} cx */
-  openUri(uri, cx) {
-    if (!this.mac) { return; }
-    cx.spawn(async () => {
-      try {
-        // No URI: Launch Services opens or reopens the app like a Dock click.
-        const result = await exec("open", ["-b", "com.spotify.client", ...(uri ? [uri] : [])]);
-        if (result.code !== 0) { throw new Error("Could not open the Spotify desktop app."); }
-      } catch (e) { notify({ title: "Spotify", body: message(e), level: "warning" }); }
-    });
-  }
-
   /** Side of the square art: the panel's width less its 10px padding. */
   coverSize() {
     return Math.max(80, (this.width || 260) - 20);
