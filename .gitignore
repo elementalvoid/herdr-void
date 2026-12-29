@@ -11,6 +11,7 @@
 !/layouts/
 /layouts/*
 !/layouts/void.json
+!/layouts/README.md
 
 !/themes/
 /themes/*

@@ -8,12 +8,12 @@ A Spotify player docked at the bottom of the sidebar. A full-width square album 
 
 Top to bottom, in a column with 10 px side padding, 10 px top padding and 8 px gaps, on the theme's `chrome` background:
 
-1. **Cover**: a square as wide as the panel less 20 px, with 6 px rounded corners. With nothing playing, before the first art loads, or when a download fails, it shows `record.svg`. On a song change the last cover stays until the new one is saved (a Sonos serves art per song, about 0.5 s each), so it never flashes the sleeve. Signed out, clicking it opens settings; signed in, clicking it does nothing.
+1. **Cover**: a square as wide as the panel less 20 px (at least 80 px), with 6 px rounded corners. With nothing playing, before the first art loads, or when a download fails, it shows `record.svg`. On a song change the last cover stays until the new one is saved (a Sonos serves art per song, about 0.5 s each), so it never flashes the sleeve. The next song's cover is saved ahead (from Up next's first row: its art on Spotify Connect, `GET /tracks/<id>` on a Sonos room), so a song change usually shows the new cover at once. Signed out, clicking it opens settings; signed in, clicking it does nothing.
 2. **Track line**: "Title — Artist" in 12 px semibold `foreground`. It scrolls (marquee) only while the pointer is over the panel. The elapsed time sits to the right in 11 px `muted` monospace (the terminal font, JetBrains Mono by default). Under the line is a 3 px progress bar (`border` track, `accent` fill) with a 12 px tall click area. With no track, the line shows the status instead ("Press play to resume", or an error) in `muted`.
 3. **from <playlist>**: 11 px `dim`, always 14 px tall. It shows the playlist's name, or the album's name for an album. Liked Songs has no readable name, so the line stays empty.
 4. **Volume**: a 13 px speaker icon and a slider. The track is 3 px, filled in `muted`, with a 10 px `muted` thumb that shows only while the row is hovered or the slider dragged (it stays in place, transparent, since it's what drags). The row is 20 px. Its tooltip shows "Volume N%".
 5. **Up next**: a 14 px high "Up next" heading, 12 px semibold `muted` (`foreground` on hover), with a 12 px `queue.svg` (three lines and a play triangle) before it; it opens the Up next dialog. Then one 20 px row per queued song (up to three) of "Title — Artist" in 12 px `muted`. Each row has a `hover` background and, while hovered, a 10 px `play.svg` at its right end carrying the tooltip "Skip to this song" (no row tooltip: it would cover the rows below). It reads "Nothing queued" (one row) when the queue is empty. With nothing playing the section (and its gap) is left out. The docked block resizes to fit.
-6. **Toolbar**, 22 px: three 22 px icon buttons (Playlists, Search, and a device icon: computer, phone, or speaker), `muted` at rest and `foreground` on a `hover` background when hovered, then the hovered icon's name in 12 px `foreground` ("Playlists", "Search", or the device name, e.g. "This computer" or "Office").
+6. **Toolbar**, 22 px: three 22 px icon buttons (Playlists, Search, and a device icon: computer, phone, or speaker), `muted` at rest and `foreground` on a `hover` background when hovered (dimmed to 40% and inert while signed out), then the hovered icon's name in 12 px `foreground` ("Playlists", "Search", or the device name, e.g. "This computer" or "Office").
 
 **Over the cover on hover**: a `#0000008c` scrim. In the middle: previous and next (36 px) around play/pause (a 46 px white circle with a black glyph). Top center: Open album in Spotify (`open.svg`), which runs `open -b com.spotify.client <album URI>` (a show for episodes) in the desktop app (macOS, with a track). Not the track URI: opening that starts playing it. On a Sonos room the album URI comes from `GET /tracks/<id>`. Right of it, Song details (`info.svg`) opens the Song details dialog; it's disabled for episodes. Corners: settings top-left, Like top-right, shuffle bottom-left, repeat bottom-right (30 px each). Glyphs are 75% white (`#ffffffbf`) at rest and full white on hover (set on the svg itself; see Watch out), whatever the theme; Like, shuffle and repeat turn `#1ed760` when on (75% at rest, full on hover). The change in ink is what shows the hover: a background alone barely shows (in Nord, `hover` is one step off `chrome`). Repeat's glyph has a "1" in "this track" mode. Every button but play/pause sits on its own `#00000073` circle, `#000000c0` on hover (a lighter hover washes the glyph out on bright art), so it reads on white covers. `info.svg` draws its stem and dot as filled rects 12/7 units wide on pixel edges (2 device px at 14 px on a 2× screen); a 1.8-unit vertical stroke there straddles pixels and looks fuzzy. Song details and settings hide the controls as their dialog opens, since a dialog opening under the pointer swallows the cover's hover-out; the other buttons leave them up.
 
@@ -35,7 +35,7 @@ Playlists, Search, Song details and Up next show the Spotify logo in their heade
 
 - **Reading the player**: it reads `GET /me/player` when a poll is due: every 5 s while playing (and 0.6 s after the song should end), every 30 s while paused or with no device, every 30 s signed out, every 10 s after an error. It also reads at once when Herdr becomes the active window, when the pointer reaches the panel (unless it read in the last 3 s), and 0.6 s after any press. It never polls while the window is hidden. The checks behind this run every second and cost no requests.
 - **Clock**: the elapsed time advances locally. It re-anchors only when Spotify moved by more than 1.5 s, so the time never stalls or jumps. It redraws just after each whole second.
-- **Presses**: they go into a queue and are sent one at a time; repeated volume changes replace an unsent one. Play/pause shows at once (optimistic). Errors appear as toasts, and a 403 includes Spotify's own text and reason code.
+- **Presses**: they go into a queue and are sent one at a time; repeated volume changes replace an unsent one. Play/pause shows at once (optimistic). Errors appear as 15 s warning toasts, and a 403 includes Spotify's own text and reason code. When the fix is a macOS permission (Automation for `desktop.jxa`, error -1743; Accessibility for `connect`), it also opens that Privacy & Security pane.
 - **Like**: a filled green heart means the song is in Liked Songs. The state is read once per song (`/me/library/contains`). Clicking saves or removes it (`PUT`/`DELETE /me/library`).
 - **Shuffle**: on or off. **Repeat**: cycles off → playlist/album → this track.
 - **Seek**: click the progress bar, or drag along it: the bar and the time follow the pointer (even outside the bar, held at either end) and the seek is sent once on release. While the bar is hovered or dragged, a 10 px `accent` dot (like the volume thumb) sits on the end of the fill. The drag uses `on_window_mouse_move` / `on_window_mouse_up`; released outside the window, it's dropped on the next move without the button held.
@@ -69,7 +69,7 @@ Playlists, Search, Song details and Up next show the Spotify logo in their heade
 
 ## Built from
 
-- **Layout**: a block in the sidebar column, e.g. `{ "id": "spotify-player-side", "type": "block", "content": { "mod": "spotify-sidebar", "props": { "block": "spotify-player-side" } } }`. With `props.block` set, the mod resizes that block to the cover side + 152 + 78 px (`layout.resize`) whenever its width changes.
+- **Layout**: one block in the sidebar column. In `layouts/void.json` the `sidebar` column holds `sidebar-top` (46 px, `void-side`), `sidebar-lists`, then `{ "id": "spotify-player-side", "type": "block", "size": { "px": 326 }, "content": { "mod": "spotify-sidebar", "props": { "block": "spotify-player-side" } } }`, then `sidebar-footer` (32 px). With `props.block` set, the mod resizes that block (`layout.resize`) to the cover side + 144 px, plus Up next's height + 8 px while a track plays (14 + 1 + 21 px per row, at least one row), whenever its width or the queue changes. The 326 px in the file is only the starting size.
 - **Files**:
   - `main.js`: the View. It holds the player state, the poll loop, the command queue and the cover download, and picks a dialog view from `props().view`: `settings`, `devices`, `playlists`, `search`, `details` or `upnext`.
   - `views.js`: the panel.
@@ -92,7 +92,7 @@ Playlists, Search, Song details and Up next show the Spotify logo in their heade
 - **Sign-in**: PKCE. The scopes are `user-read-playback-state`, `user-modify-playback-state`, `user-library-read`, `user-library-modify`, `playlist-read-private`, `playlist-read-collaborative`, `user-read-recently-played` and `user-top-read` (the last two for Search's suggestions). The callback is caught by `sh` + `nc -l 127.0.0.1 43117` (looping past stray connections, up to 5 min). The browser opens with `open`; Copy link puts the URL on the clipboard for another profile. Tokens are stored in the Keychain with `security` (service `herdr-spotify-sidebar`, account = Client ID) and refreshed 60 s before expiry.
 - **Errors in `api()`**:
   - 401: refresh once, then sign out.
-  - 429 with `QUOTA_EXCEEDED`: stop calling until the mod reloads.
+  - 429 whose body mentions a quota: stop calling until the mod reloads (or a new sign-in).
   - Any other 429: back off 2/4/8 s.
   - 404 with no device: reported as "no active device".
 - **Talking between copies**: dialogs never act on the player. They call `run("spotify-sidebar.<command>")`:
@@ -104,7 +104,7 @@ Playlists, Search, Song details and Up next show the Spotify logo in their heade
 
   The panel handles these in its `nextCommand()` loop. `shared("spotify-sidebar.auth")` is bumped on sign-in or out so the settings dialog re-reads the account.
 - **Mod commands**: `toggle`, `play`, `pause`, `previous`, `next`, `louder`, `quieter`, `like`, `shuffle`, `repeat`, `settings`, `playlists`, `search`, `details` (Song details for the playing song; nothing for an episode), `queue` (the Up next dialog). `mod.json` adds Spotify settings, Spotify playlists, Spotify search, Spotify song details and Spotify queue to the command palette. `keys.json` binds ctrl-cmd-P/←/→/↑/↓/L.
-- **Programs it runs**: `osascript` (`desktop.jxa`), `curl` (cover art, kept to the current cover only; Sonos SOAP calls; ZeroConf getInfo), `dns-sd`, `security`, `scutil`, `hostname`, `open`, `sh`, `nc` and `pkill`.
+- **Programs it runs**: `osascript` (`desktop.jxa`, and `quit app` to restart Spotify with the accessibility flag), `curl` (cover art, kept to the current and next song's covers; Sonos SOAP calls; ZeroConf getInfo), `dns-sd`, `security`, `scutil`, `hostname`, `open`, `pgrep` and `ps` (is Spotify running, and with which flags), `sh`, `nc` and `pkill`.
 - **Network**: `api.spotify.com`, `accounts.spotify.com`, `i.scdn.co`; Sonos speakers on the LAN at port 1400 (mDNS to find them); every Spotify Connect device's ZeroConf `getInfo` (read-only; never `addUser`).
 - **Files it writes**: `data/spotify-sidebar/config.json` and `data/spotify-sidebar/art/<40 hex>.jpg` (or `sonos-<16 hex>.jpg`).
 - **Art**: one-color 24×24 stroke SVGs drawn with `svg()` (tinted), including `info.svg` (a circled i), plus `record.svg` and `spotify-logo.svg`.
@@ -133,8 +133,7 @@ Playlists, Search, Song details and Up next show the Spotify logo in their heade
 ## Done when
 
 - Biome (pi-lens config), ast-grep (pi-lens rules), oxlint and typos report nothing for the mod.
-
-- `herdr-app check mods/spotify-sidebar` passes and `node mods/spotify-sidebar/player.test.mjs` prints `player.js ok`.
+- `herdr-app check mods/spotify-sidebar` passes, `node mods/spotify-sidebar/player.test.mjs` prints `player.js ok` and `node mods/spotify-sidebar/results.test.mjs` prints `ok`.
 - After saving a Client ID and signing in, the settings dialog shows "Signed in as <name>".
 - With music playing, the cover, track line, playlist name, Up next rows and device icon all match the Spotify app within 5 s.
 - Hovering the cover shows the controls. Play/pause, next and Like act in the Spotify app, and the heart is filled for a liked song.

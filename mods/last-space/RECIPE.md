@@ -34,7 +34,9 @@ before it instead of the neighbor Herdr picks.
   - If you're on neither, it shows `pair[1]`, the one you last arrived on, and leaves the
     pair unchanged.
   - With no pair, a pair of fewer than two, or a pair with a closed space, it opens the picker.
-- **`cmd-shift-l` → `last-space.pick`.** Opens the picker.
+  - If the picker is open, it closes it first. With a usable pair it then toggles; without one
+    it just closes the picker and doesn't reopen it.
+- **`cmd-shift-l` → `last-space.pick`.** Opens the picker, or closes it if it is open.
 - **Picker keys.**
   - Typing goes to the filter. Backspace deletes a character; Cmd- or Alt-Backspace clears it.
     Any filter edit selects the top row.
@@ -42,7 +44,8 @@ before it instead of the neighbor Herdr picks.
   - Enter or click toggles the row in the pair.
   - Adding to a full pair drops `pair[0]`, the space you left, not the one you're on. The
     row hint names the space that will be dropped before you press Enter.
-  - The selection follows the toggled row when it jumps to or from the top. Esc closes.
+  - The selection stays on the toggled row when it moves into or out of the pair's group at
+    the top. Esc closes.
 - **Closed space → previous space.** The layout copy keeps a most-recent-first list of
   shown spaces. When `recent[0]` (the shown space) disappears and Herdr shows a different
   space than the next one on the list, it runs `space.select` back to that one. Herdr's
@@ -67,13 +70,15 @@ before it instead of the neighbor Herdr picks.
   - `fuzzy.js`: subsequence match, +2 for consecutive letters, +2 at a word start
     (after space, `-`, `_`, `/`, `.`).
   - `mod.json` `{ "place": "none", "title": "Last space" }`.
-- **Layout block**, as the last child of the root row in the personal layout `void`:
+- **Layout block**, a child of the root row in the personal layout `void` (after `work`):
   `{ "id": "last-space", "type": "block", "content": { "mod": "last-space" }, "size": { "px": 0 } }`.
 - **Keys** in `keys.json`, under `global`:
   `"cmd-l": "last-space.toggle"`, `"cmd-shift-l": "last-space.pick"`.
 - **One mod, two roles, chosen in `init` by `props()?.pick`:**
   - Layout copy (no props): starts `cx.spawn` with a `nextCommand()` loop for `toggle` and
-    `pick`, and runs the going-back logic in `render`.
+    `pick`, and runs the going-back logic in `render`. The open picker's overlay id is kept in
+    module scope (`pickerId`) so both commands can close it; the picker copy clears it in
+    `close()` when Esc or a click closes it.
   - Picker copy: `openOverlay({ mod: "last-space", props: { pick: true }, kind: "dialog",
     width: 560, height: 540, frame: "none" })`. `main.js` creates `new Pick(cx)` and passes
     `render` to it. Close with `closeOverlay(props().overlay)`.
@@ -91,6 +96,9 @@ before it instead of the neighbor Herdr picks.
   show Herdr's pick. Without it, the mod records Herdr's pick as visited and loops.
 - **Going back: when Herdr already showed the right space, do nothing.** An earlier version
   skipped the space Herdr showed and went one further back.
+- **Don't run commands inside `render`.** The going-back `space.select` is deferred with
+  `cx.timer.after(0, ...)`.
+- **`pickerId` resets on hot reload.** One press right after a reload may open a second picker.
 - **`init` runs during `herdr-app check`.** Return before starting the command loop when
   `checking()` is true.
 - **Some themes (nord-dark) make `hover`/`selected` the same as `popover`.** That's why the
@@ -104,7 +112,8 @@ before it instead of the neighbor Herdr picks.
 - `herdr-app do last-space.pick` opens the 560×540 picker; Esc closes it.
 - With two spaces in the pair, running `herdr-app do last-space.toggle` twice ends on the
   starting space (`herdr-app status` `space`).
-- With a full pair, selecting a space outside the pair shows "↵ replace <the space you
-  aren't on>", and Enter swaps it in.
+- After a toggle, with a full pair, selecting a space outside the pair shows "↵ replace <the
+  space you just left>" (`pair[0]`), and Enter swaps it in.
+- `cmd-shift-l` pressed twice opens then closes the picker.
 - Visit A → C → B, close B: if Herdr shows C, you stay on C. Visit A → D → B, close B with
   Herdr showing C: you go back to D.

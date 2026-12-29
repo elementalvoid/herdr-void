@@ -6,7 +6,7 @@ This repo is checked out **as** `~/.config/herdr-app`. `.gitignore` tracks only 
 
 | Path | What |
 |---|---|
-| `layouts/void.json` | The `void` layout |
+| `layouts/void.json` | The `void` layout ([README](layouts/README.md)) |
 | `mods/` | `void-side`, `void-tabs`, `void-peek`, `void-toast`, `last-space`, `sheet-pane-middle-paste`, `spotify-sidebar` |
 | `themes/` | Nord dark and light |
 | `keys.json`, `settings.json`, `AGENTS.local.md` | Keys, settings, setup notes |

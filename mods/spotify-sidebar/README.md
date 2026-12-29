@@ -57,15 +57,18 @@ The command palette has **Spotify settings**, **playlists**, **search**, **song 
 
 ## Permissions
 
-- **Accessibility** for Herdr (System Settings → Privacy & Security): needed only to connect to Spotify Connect speakers listed under "On this network". The sidebar picks them in the desktop app's device menu. It launches Spotify with `--force-renderer-accessibility` for this.
+- **Automation** (Herdr controlling Spotify): needed when a restricted device other than a Sonos room plays, since those commands go through the desktop app.
+- **Accessibility** for Herdr: needed only to connect to Spotify Connect speakers listed under "On this network". The sidebar picks them in the desktop app's device menu. It launches Spotify with `--force-renderer-accessibility` for this.
+
+When one is missing, the sidebar opens that pane of System Settings → Privacy & Security.
 
 ## What it runs and reaches
 
 The sidebar does not reach anything beyond what's listed here.
 
-- **Programs**: `osascript` (`desktop.jxa`, for the desktop app), `curl`, `dns-sd`, `security`, `scutil`, `hostname`, `open`, `sh`, `nc`, `pkill`.
+- **Programs**: `osascript` (`desktop.jxa`, for the desktop app), `curl`, `dns-sd`, `security`, `scutil`, `hostname`, `open`, `pgrep`, `ps`, `sh`, `nc`, `pkill`.
 - **Network**: `api.spotify.com`, `accounts.spotify.com`, `i.scdn.co` (cover art). On your LAN: Sonos speakers on port 1400, and a read-only `getInfo` request to each Spotify Connect device it finds.
-- **Files**: `~/.config/herdr-app/data/spotify-sidebar/config.json` (Client ID, pins) and cover art cache in `data/spotify-sidebar/art/`.
+- **Files**: `~/.config/herdr-app/data/spotify-sidebar/config.json` (Client ID, pins) and a cover art cache in `data/spotify-sidebar/art/` (the current and next song's covers).
 
 ## Limits
 
