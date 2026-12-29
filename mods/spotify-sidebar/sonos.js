@@ -118,6 +118,23 @@ export async function sonosUpNext(name, count) {
 }
 
 /**
+ * What the room plays now, for Spotify to carry on with: the current song and the queue after it (as
+ * Spotify track/episode URIs) and how far into the song it is. Null while it plays something else.
+ * @param {string} name @returns {Promise<{ uris: string[], position_ms?: number } | null>}
+ */
+export async function sonosHandoff(name) {
+  const r = await room(name);
+  const at = await trackNumber(r.ip);
+  if (!at) { return null; }
+  // shortcut: one Browse page (Sonos caps it at 100) from the current song; page on if longer queues matter.
+  const [rows, now] = await Promise.all([browseQueue(r.ip, at - 1, 100), sonosRead(name, undefined)]);
+  const uris = rows.map(q => q.uri).filter(u => /^spotify:(track|episode):/.test(u));
+  if (!uris.length) { return null; }
+  const position = uris[0] === now.track?.id ? now.track.position : 0;
+  return position ? { uris, position_ms: Math.round(position * 1000) } : { uris };
+}
+
+/**
  * Adds a Spotify URI to the queue through the household's Spotify account. Sonos numbers linked
  * accounts and no UPnP call lists them, so try the one that worked last, then 1–12.
  * @param {string} ip @param {string} uri @param {number} [at] The queue position (1-based) to insert at; 0 or omitted: the end.

@@ -8,7 +8,7 @@ import { platform } from "os"; // pi-lens-ignore: enforce-node-protocol-js
 import { coverAsset, downloadCover } from "./display.js";
 import { upNextHeight, panel } from "./views.js";
 import { openSettings, settingsState, settingsView } from "./settings.js";
-import { CONNECT_KEY, SONOS_KEY, devicesState, devicesView, isThisComputer, leaveSonos, loadComputerNames, transfer } from "./devices.js";
+import { CONNECT_KEY, SONOS_KEY, devicesState, devicesView, isThisComputer, leaveSonos, loadComputerNames, resumeHandoff, transfer } from "./devices.js";
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
 import { openSearch, searchState, searchView } from "./search.js";
 import { detailsState, detailsView, openDetails } from "./details.js";
@@ -746,9 +746,17 @@ const BUILDERS = {
     // A Sonos room jumps straight to that queue entry.
     return { send: async cx => { for (let i = 0; i < times; i++) { await next(cx); } }, upnp: ["skip", times] };
   },
-  "this-computer": v => ({ send: async cx => { await leaveSonos(); await v.toThisComputer(cx); } }),
+  "this-computer": v => ({ send: async cx => {
+    const handoff = await leaveSonos();
+    await v.toThisComputer(cx);
+    await resumeHandoff(cx, handoff);
+  } }),
   connect(v, value) {
     v.connecting = String(value);
-    return { send: async cx => { await leaveSonos(); await v.connectViaApp(cx, String(value)); } };
+    return { send: async cx => {
+      const handoff = await leaveSonos();
+      await v.connectViaApp(cx, String(value));
+      await resumeHandoff(cx, handoff);
+    } };
   },
 };

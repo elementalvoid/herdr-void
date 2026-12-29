@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, exec, props, run, setShared, shared } from "herdr";
 import { api } from "./web.js";
 import { lanDevices, scanLan } from "./connect.js";
-import { sonos, sonosRoomNames } from "./sonos.js";
+import { sonos, sonosHandoff, sonosRoomNames } from "./sonos.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -25,12 +25,29 @@ const currentRoom = () => {
   return typeof name === "string" && name ? name : null;
 };
 
-/** Stops using the Sonos room: pauses it (it would keep playing its own queue) and forgets it. */
+/**
+ * Stops using the Sonos room: reads what it plays (for resumeHandoff), pauses it (it would keep playing
+ * its own queue) and forgets it.
+ * @returns {Promise<Awaited<ReturnType<typeof sonosHandoff>>>}
+ */
 export async function leaveSonos() {
   const room = currentRoom();
-  if (!room) { return; }
+  if (!room) { return null; }
   setShared(SONOS_KEY, null);
+  /** @type {Awaited<ReturnType<typeof sonosHandoff>>} */
+  let handoff = null;
+  try { handoff = await sonosHandoff(room); } catch { /* Unreachable: Spotify resumes its own session. */ }
   try { await sonos(room, "pause"); } catch { /* Already stopped, or unreachable. */ }
+  return handoff;
+}
+
+/**
+ * Plays the Sonos room's song and queue on Spotify's active device (after a transfer), so switching
+ * away from the room keeps the queue instead of resuming Spotify's own older session.
+ * @param {Context} cx @param {Awaited<ReturnType<typeof leaveSonos>>} handoff
+ */
+export async function resumeHandoff(cx, handoff) {
+  if (handoff) { await api(cx, "PUT", "/me/player/play", { body: handoff }); }
 }
 
 // Spotify names the desktop app's device after the Mac. Read once, shared by every copy.
@@ -130,8 +147,9 @@ function pick(s, d, cx) {
   cx.notify();
   cx.spawn(async cx => {
     try {
-      await leaveSonos();
+      const handoff = await leaveSonos();
       await transfer(cx, d.id);
+      await resumeHandoff(cx, handoff);
       run("spotify-sidebar.refresh");
       closeOverlay(props().overlay);
     } catch (e) { s.error = message(e); }
