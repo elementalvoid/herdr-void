@@ -8,7 +8,7 @@ import { api } from "./web.js";
 import { PLAY_KEY } from "./playlists.js";
 import { coverAsset, downloadCover } from "./display.js";
 import { queueButtons } from "./queue.js";
-import { likeButton } from "./like.js";
+import { likeButton, loadLikes } from "./like.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme */
@@ -84,7 +84,7 @@ export function detailsState(cx) {
       // Saved by the sidebar unless the art came from a Sonos speaker; the sidebar prunes it later.
       const url = album.images?.[0]?.url, path = coverAsset(url);
       await Promise.all([
-        loadLiked(s, cx),
+        loadLikes(s, [s.album.uri, ...s.tracks.map(x => x.uri), ...s.others.map(a => a.uri)], cx),
         path ? downloadCover(String(url), path).then(() => { s.cover = path; }, () => { /* No cover then. */ }) : null,
       ]);
     } catch (e) { s.error = message(e); }
@@ -93,23 +93,8 @@ export function detailsState(cx) {
   return s;
 }
 
-/**
- * Which shown tracks and albums are in the library, 40 URIs a request (the API's limit).
- * Best-effort: no hearts if it fails.
- * @param {ReturnType<typeof detailsState>} s @param {Context} cx
- */
-async function loadLiked(s, cx) {
-  const uris = [...new Set([s.album.uri, ...s.tracks.map(x => x.uri), ...s.others.map(a => a.uri)].filter(Boolean))];
-  const chunks = [];
-  for (let i = 0; i < uris.length; i += 40) { chunks.push(uris.slice(i, i + 40)); }
-  try {
-    const answers = await Promise.all(chunks.map(c => api(cx, "GET", "/me/library/contains", { query: { uris: c.join(",") } })));
-    chunks.forEach((c, i) => c.forEach((uri, j) => { if (answers[i]?.[j]) { s.liked.add(uri); } }));
-  } catch { /* No hearts. */ }
-}
-
-/** Shows the queue buttons on the row under the pointer. @param {ReturnType<typeof detailsState>} s @param {string} key */
-const tracking = (s, key) => (/** @type {boolean} */ hovered, /** @type {Context} */ cx) => {
+/** Tracks the row under the pointer (`s.hover`): it shows that row's buttons. @param {{ hover: string | null }} s @param {string} key */
+export const tracking = (s, key) => (/** @type {boolean} */ hovered, /** @type {Context} */ cx) => {
   if (hovered) { s.hover = key; } else if (s.hover === key) { s.hover = null; } else { return; }
   cx.notify();
 };

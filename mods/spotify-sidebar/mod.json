@@ -21,6 +21,11 @@
       "title": "Spotify song details",
       "command": "spotify-sidebar.details",
       "words": "spotify album artist year info"
+    },
+    {
+      "title": "Spotify queue",
+      "command": "spotify-sidebar.queue",
+      "words": "spotify up next queue reorder"
     }
   ]
 }

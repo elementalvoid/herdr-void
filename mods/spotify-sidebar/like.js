@@ -38,6 +38,20 @@ function toggle(s, uri, cx) {
 }
 
 /**
+ * Marks which of `uris` are in the library, 40 URIs a request (the API's limit). Best-effort: no hearts if it fails.
+ * @param {Liker} s @param {string[]} uris @param {Context} cx
+ */
+export async function loadLikes(s, uris, cx) {
+  const unique = [...new Set(uris.filter(Boolean))];
+  const chunks = [];
+  for (let i = 0; i < unique.length; i += 40) { chunks.push(unique.slice(i, i + 40)); }
+  try {
+    const answers = await Promise.all(chunks.map(c => api(cx, "GET", "/me/library/contains", { query: { uris: c.join(",") } })));
+    chunks.forEach((c, i) => c.forEach((uri, j) => { if (answers[i]?.[j]) { s.liked.add(uri); } }));
+  } catch { /* No hearts. */ }
+}
+
+/**
  * A 20 px heart button: filled `accent` when saved, an outline in `muted` when not.
  * @param {Liker} s @param {string} uri @param {string} key A unique id prefix. @param {Theme} t
  */

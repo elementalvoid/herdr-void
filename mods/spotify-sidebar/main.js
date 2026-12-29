@@ -12,6 +12,7 @@ import { CONNECT_KEY, SONOS_KEY, devicesState, devicesView, isThisComputer, leav
 import { PLAY_KEY, openPlaylists, playlistsState, playlistsView } from "./playlists.js";
 import { openSearch, searchState, searchView } from "./search.js";
 import { detailsState, detailsView, openDetails } from "./details.js";
+import { SKIP_KEY, openUpNext, upNextState, upNextView } from "./upnext.js";
 import { api } from "./web.js";
 import { nextRepeat, pickDevice, playMode, playlistOf, toPlayer } from "./player.js";
 import { isSonosRoom, sonos, sonosRead, sonosUpNext } from "./sonos.js";
@@ -116,6 +117,7 @@ export default class SpotifySidebar extends View {
     if (view === "playlists") { this.playlists = playlistsState(cx); return; }
     if (view === "search") { this.search = searchState(cx); return; }
     if (view === "details") { this.details = detailsState(cx); return; }
+    if (view === "upnext") { this.upnext = upNextState(cx); return; }
     // block: the layout block id the docked player resizes to fit.
     /** @type {string | undefined} */
     this.dock = (props())?.block;
@@ -425,6 +427,7 @@ export default class SpotifySidebar extends View {
       case "settings": openSettings(); break;
       case "playlists": openPlaylists(this.player.context); break;
       case "search": openSearch(); break;
+      case "queue": openUpNext(); break;
       case "details": if (this.player.track?.id?.startsWith("spotify:track:")) { openDetails(this.player.track.id); } break;
       // From the Playlists dialog: the playlist it left in PLAY_KEY.
       case "play-picked": {
@@ -432,8 +435,19 @@ export default class SpotifySidebar extends View {
         if (picked?.uri) { this.control("play-uri", cx, picked.uri, picked.track); }
         break;
       }
-      // A track added to the queue in the Search or Details dialog: read Up next again.
-      case "queue-changed": this.queueFor = null; await this.refresh(cx); break;
+      // From the Up next dialog: the row it left in SKIP_KEY.
+      case "skip-picked": {
+        const picked = /** @type {{ times?: number } | undefined} */ (shared(SKIP_KEY));
+        if (picked?.times) { this.control("skip", cx, picked.times); }
+        break;
+      }
+      // The queue changed in a dialog: read Up next again, and once more shortly after, since
+      // Spotify's GET /me/player/queue can lag an add (and while paused nothing else rereads it).
+      case "queue-changed":
+        this.queueFor = null;
+        await this.refresh(cx);
+        cx.spawn(async cx => { await cx.sleep(2000); this.queueFor = null; await this.refresh(cx); });
+        break;
       // Something liked or unliked in a dialog: forget what's known and ask again for the playing song.
       case "liked-changed": this.liked.clear(); this.loadLiked(cx, this.player.track?.id); break;
       // Sign-in changed or a device was picked: read the player now rather than at the next poll.
@@ -669,6 +683,7 @@ export default class SpotifySidebar extends View {
     if (this.playlists) { return playlistsView(this.playlists, t); }
     if (this.search) { return searchView(this.search, t); }
     if (this.details) { return detailsView(this.details, t); }
+    if (this.upnext) { return upNextView(this.upnext, t); }
     return panel(this, t);
   }
 }
@@ -738,13 +753,13 @@ const BUILDERS = {
     return { send: cx => api(cx, liked ? "DELETE" : "PUT", "/me/library", { query: { uris: uri } }) };
   },
   skip(v, value) {
-    // Up next: there's no "jump to queue item" call, so press Next that many times.
-    const times = Math.max(1, Math.min(20, Math.round(Number(value))));
+    // Up next: there's no "jump to queue item" call, so press Next that many times (at most 20).
+    const times = Math.max(1, Math.round(Number(value)));
     const restricted = restrictedName(v) !== null;
     /** @param {Context} cx */
     const next = cx => restricted ? restrictedSend("next") : api(cx, "POST", "/me/player/next");
     // A Sonos room jumps straight to that queue entry.
-    return { send: async cx => { for (let i = 0; i < times; i++) { await next(cx); } }, upnp: ["skip", times] };
+    return { send: async cx => { for (let i = 0; i < Math.min(20, times); i++) { await next(cx); } }, upnp: ["skip", times] };
   },
   "this-computer": v => ({ send: async cx => {
     const handoff = await leaveSonos();

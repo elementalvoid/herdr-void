@@ -118,6 +118,42 @@ export async function sonosUpNext(name, count) {
 }
 
 /**
+ * The room's queue after the playing entry, each with its number in the queue (1-based); empty while
+ * the room plays something other than its queue.
+ * @param {string} name @returns {Promise<{ uri: string, title: string, artist: string, n: number }[]>}
+ */
+export async function sonosQueueAfter(name) {
+  const r = await room(name);
+  const at = await trackNumber(r.ip);
+  /** @type {{ uri: string, title: string, artist: string, n: number }[]} */
+  const rows = [];
+  // shortcut: reads up to 500 entries after the current one; page further if longer queues matter.
+  while (at && rows.length < 500) {
+    const start = at + rows.length;
+    const page = await browseQueue(r.ip, start, 100);
+    rows.push(...page.map((q, i) => ({ ...q, n: start + i + 1 })));
+    if (page.length < 100) { break; }
+  }
+  return rows;
+}
+
+/**
+ * Moves queue entry `from` to just before entry `before` (both 1-based, numbered as before the move).
+ * @param {string} name @param {number} from @param {number} before
+ */
+export async function sonosMove(name, from, before) {
+  const r = await room(name);
+  await soap(r.ip, "AVTransport", "ReorderTracksInQueue",
+    `${INSTANCE}<StartingIndex>${from}</StartingIndex><NumberOfTracks>1</NumberOfTracks><InsertBefore>${before}</InsertBefore><UpdateID>0</UpdateID>`);
+}
+
+/** Removes queue entry `n` (1-based). @param {string} name @param {number} n */
+export async function sonosRemove(name, n) {
+  const r = await room(name);
+  await soap(r.ip, "AVTransport", "RemoveTrackFromQueue", `${INSTANCE}<ObjectID>Q:0/${n}</ObjectID><UpdateID>0</UpdateID>`);
+}
+
+/**
  * What the room plays now, for Spotify to carry on with: the current song and the queue after it (as
  * Spotify track/episode URIs) and how far into the song it is. Null while it plays something else.
  * @param {string} name @returns {Promise<{ uris: string[], position_ms?: number } | null>}

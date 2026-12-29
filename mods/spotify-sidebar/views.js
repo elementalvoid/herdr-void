@@ -8,6 +8,7 @@ import { openSettings } from "./settings.js";
 import { openPlaylists } from "./playlists.js";
 import { openSearch } from "./search.js";
 import { openDetails } from "./details.js";
+import { openUpNext } from "./upnext.js";
 import { deviceIcon, deviceName } from "./devices.js";
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -277,7 +278,9 @@ export function panel(v, t) {
 /** @param {Mini} v @param {Theme} t */
 function upNext(v, t) {
   const box = v_flex().h(upNextHeight(v)).flex_none().gap(1)
-    .child(div().h(14).text_size(11).text_color(t.dim).child("Up next"));
+    .child(h_flex().id("up-next").h(14).gap(5).items_center().self_start().text_size(12).font_semibold().text_color(t.muted)
+      .cursor_pointer().hover(h => h.text_color(t.foreground))
+      .tooltip("Show the whole queue").on_click(() => openUpNext()).child(icon("queue", 12)).child("Up next"));
   v.queue.forEach((q, i) => {
     box.child(h_flex().id(`next-${i}`).h(20).flex_none().px(4).ml(-4).mr(-4).items_center().rounded(4).cursor_pointer()
       .hover(h => h.bg(t.hover)).tooltip("Skip to this song")
