@@ -1,6 +1,6 @@
 // node mods/spotify-sidebar/results.test.mjs
 import assert from "node:assert/strict";
-import { toHome, toResults } from "./results.js";
+import { playlistUriOf, toHome, toResults } from "./results.js";
 
 const t = (/** @type {string} */ id) => ({ uri: `spotify:track:${id}`, name: id, artists: [{ name: "A" }], album: { uri: "spotify:album:lp", name: "LP" } });
 const me = { id: "a1", name: "Artist" };
@@ -27,4 +27,10 @@ assert.deepEqual(home.map(r => [r.section, r.name]), [
 ]);
 assert.equal(home[3].detail, "Artist · 2020");
 assert.deepEqual(toHome({}), []);
+const dw = "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M";
+assert.equal(playlistUriOf("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=0000000000000000"), dw);
+assert.equal(playlistUriOf(" https://open.spotify.com/intl-de/playlist/37i9dQZF1DXcBWIGoYBM5M "), dw);
+assert.equal(playlistUriOf(dw), dw);
+assert.equal(playlistUriOf("https://open.spotify.com/album/37i9dQZF1DXcBWIGoYBM5M"), null);
+assert.equal(playlistUriOf("chill"), null);
 console.log("ok");

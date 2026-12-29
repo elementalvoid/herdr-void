@@ -1,5 +1,5 @@
-// Search dialog rows from Web API answers: search results, and the suggestions shown before typing.
-// Pure, so results.test.mjs tests it with node.
+// Search dialog rows from Web API answers (search results, and the suggestions shown before typing),
+// and playlist links for the Playlists dialog's pins. Pure, so results.test.mjs tests it with node.
 
 /** @typedef {{ kind: "track" | "album" | "playlist", uri: string, name: string, detail: string, context?: string, section?: string }} Result */
 
@@ -57,3 +57,12 @@ export function toHome({ recent, top, more = [] }) {
   return out;
 }
 
+/**
+ * The playlist URI in a pasted link (open.spotify.com/playlist/…, with or without intl-xx/ and ?si=)
+ * or URI (spotify:playlist:…), or null.
+ * @param {string} text
+ */
+export function playlistUriOf(text) {
+  const m = /(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/|spotify:playlist:)([A-Za-z0-9]{22})\b/.exec(text);
+  return m ? `spotify:playlist:${m[1]}` : null;
+}
