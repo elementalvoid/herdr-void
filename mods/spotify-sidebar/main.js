@@ -628,6 +628,21 @@ export default class SpotifySidebar extends View {
     openOverlay({ mod: MOD, kind: "popup", props: { view: "devices", current: this.player.device ?? null }, width: 280, height: 340 });
   }
 
+  /** Shows the track's album (or episode's show) in the Spotify desktop app. @param {Context} cx */
+  openAlbum(cx) {
+    const track = this.player.track;
+    if (!track) { return; }
+    cx.spawn(async (cx) => {
+      try {
+        // Opening a track URI starts playing it; an album URI only shows the page. A Sonos read has no album URI.
+        const uri = track.albumUri ?? (await api(cx, "GET", `/tracks/${track.id.split(":").pop()}`))?.album?.uri;
+        if (!uri) { throw new Error("Spotify didn't say which album this is."); }
+        const result = await exec("open", ["-b", "com.spotify.client", uri]);
+        if (result.code !== 0) { throw new Error("Could not open the Spotify desktop app."); }
+      } catch (e) { notify({ title: "Spotify", body: message(e), level: "warning" }); }
+    });
+  }
+
   /** Side of the square art: the panel's width less its 10px padding. */
   coverSize() {
     return Math.max(80, (this.width || 260) - 20);

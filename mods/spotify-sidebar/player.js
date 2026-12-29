@@ -16,6 +16,7 @@ export function toPlayer(json) {
     // Episodes have a show, not artists.
     artist: item.artists?.map((/** @type {{ name: string }} */ a) => a.name).join(", ") || item.show?.name || "",
     album: item.album?.name ?? item.show?.name,
+    albumUri: item.album?.uri ?? item.show?.uri,
     art: images?.[0]?.url,
     duration: (item.duration_ms ?? 0) / 1000,
     position: (json.progress_ms ?? 0) / 1000,

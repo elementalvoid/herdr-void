@@ -7,6 +7,8 @@ export interface Track {
   title: string;
   artist: string;
   album?: string;
+  /** The album's (or show's) URI. Missing on a Sonos room. */
+  albumUri?: string;
   art?: string;
   /** Seconds. */
   duration?: number;

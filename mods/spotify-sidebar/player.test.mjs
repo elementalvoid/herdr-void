@@ -9,14 +9,14 @@ const p = toPlayer({
   device: { id: "d1", name: "Mac", type: "Computer", volume_percent: 40, supports_volume: true },
   context: { uri: "spotify:playlist:abc" },
   item: { uri: "spotify:track:t1", name: "Song", duration_ms: 180000,
-    artists: [{ name: "A" }, { name: "B" }], album: { name: "LP", images: [{ url: "big" }, { url: "small" }] } },
+    artists: [{ name: "A" }, { name: "B" }], album: { name: "LP", uri: "spotify:album:a1", images: [{ url: "big" }, { url: "small" }] } },
 });
 assert.equal(p.playing, true);
 assert.equal(p.volume, 40);
 assert.equal(p.shuffle, true);
 assert.equal(p.repeat, "context");
 assert.equal(p.context, "spotify:playlist:abc");
-assert.deepEqual(p.track, { id: "spotify:track:t1", title: "Song", artist: "A, B", album: "LP", art: "big", duration: 180, position: 12.5 });
+assert.deepEqual(p.track, { id: "spotify:track:t1", title: "Song", artist: "A, B", album: "LP", albumUri: "spotify:album:a1", art: "big", duration: 180, position: 12.5 });
 
 const ep = toPlayer({ is_playing: false, device: null,
   item: { uri: "spotify:episode:e1", name: "Ep", duration_ms: 1000, show: { name: "Pod" }, images: [{ url: "cover" }] } });
