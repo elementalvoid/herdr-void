@@ -13,7 +13,7 @@ The repo is **public**. Every commit passes the privacy scan below.
 
 - **New personal mod, layout or theme:** add a `!` line for it in the right section of `.gitignore`. Otherwise git never sees it.
 - **Changing a shipped mod or layout** (`sheet-side`, `main`, ...): clone it first (`herdr-app do mod.clone '{"name":"…","as":"…"}'`, or `layout.clone`), then track the clone. Herdr replaces shipped files on every start.
-- **Local only, untracked on purpose:** `mods/gcal` (`void.json` uses it) and `mods/jump`. Leave them untracked unless Matt says otherwise.
+- **Local only, untracked on purpose:** `mods/gcal` (`void.json` uses it). Leave it untracked unless Matt says otherwise.
 
 ## Making a change
 

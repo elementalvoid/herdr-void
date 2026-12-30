@@ -37,6 +37,16 @@ before it instead of the neighbor Herdr picks.
   - If the picker is open, it closes it first. With a usable pair it then toggles; without one
     it just closes the picker and doesn't reopen it.
 - **`cmd-shift-l` → `last-space.pick`.** Opens the picker, or closes it if it is open.
+- **`cmd-k` → `last-space.jump`.** Opens the same dialog, 640×680, as a jump list (props `{pick: "jump"}`):
+  title "Jump to…". Every space (the current one tagged "current"), each with an 8px dot in its
+  sidebar color (shared `space.colors`, a theme color name or `#rrggbb`, default `ansi6`), followed by
+  its terminal panes indented: the program icon (as the pane header draws it), the pane's name as
+  the pane header names it, the program's title dim beside it, and a spinner (working) or dot
+  (blocked, done). The filter matches space names and `label + title` of panes. A space whose name
+  matches keeps all its panes; otherwise it shows only its matching panes, and it is dropped when
+  neither matches. Groups sort by best score. The cursor starts on the first matching row.
+  Enter or click closes it and runs `space.select` or `pane.focus {pane}` (which switches space).
+  Shares `pickerId` with the picker, so either key closes whichever is open.
 - **Picker keys.**
   - Typing goes to the filter. Backspace deletes a character; Cmd- or Alt-Backspace clears it.
     Any filter edit selects the top row.
@@ -98,6 +108,7 @@ before it instead of the neighbor Herdr picks.
   skipped the space Herdr showed and went one further back.
 - **Don't run commands inside `render`.** The going-back `space.select` is deferred with
   `cx.timer.after(0, ...)`.
+- **`localeCompare` here ignores `sensitivity`**, so capitals sort first. Compare lowercased names.
 - **`pickerId` resets on hot reload.** One press right after a reload may open a second picker.
 - **`init` runs during `herdr-app check`.** Return before starting the command loop when
   `checking()` is true.

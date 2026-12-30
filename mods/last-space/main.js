@@ -4,6 +4,7 @@
 //                      no pair yet, or one of its spaces closed: opens the picker instead.
 //                      closes the picker if it is open.
 //   last-space.pick:   open the picker (this mod again, as a dialog with props {pick: true}), or close it if open.
+//   last-space.jump:   open the jump list (props {pick: "jump"}): fuzzy-find a space, Enter shows it. Or close it if open.
 import { View, div } from "gpui-kit";
 import { spaces, run, props, shared, setShared, checking, nextCommand, openOverlay, closeOverlay } from "herdr";
 import { Pick } from "./pick.js";
@@ -29,16 +30,17 @@ export default class LastSpace extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "toggle") this.toggle();
-        else if (c === "pick") {
+        else if (c === "pick" || c === "jump") {
           if (pickerId) closeOverlay(pickerId);
-          else this.openPick();
+          else this.openPick(c === "jump" ? "jump" : true);
         }
       }
     });
   }
 
-  openPick() {
-    pickerId = openOverlay({ mod: "last-space", props: { pick: true }, kind: "dialog", width: 560, height: 540, frame: "none" });
+  /** @param {true | "jump"} [pick] */
+  openPick(pick = true) {
+    pickerId = openOverlay({ mod: "last-space", props: { pick }, kind: "dialog", width: pick === "jump" ? 640 : 560, height: pick === "jump" ? 680 : 540, frame: "none" });
   }
 
   async close() {

@@ -8,6 +8,7 @@ A [Herdr](https://herdr.dev) mod with two jobs. One key flips between two spaces
 
 - **Toggle**: switch between a pair of spaces. If you're on neither, it goes to the one you last arrived on.
 - **Picker**: a dialog to choose the pair. Fuzzy filter, arrow keys, Enter or click to add or remove. A full pair drops the space you left.
+- **Jump**: a dialog to go to any space, agent or pane. Spaces show their sidebar color; panes sit indented under their space with their program's icon and agent status. The fuzzy filter matches space and pane names, and a space stays listed when one of its panes matches. Enter or click goes there.
 - **Back on close**: keeps a list of spaces you've shown and returns to the previous one when the shown space closes.
 
 ## Install
@@ -24,7 +25,8 @@ A [Herdr](https://herdr.dev) mod with two jobs. One key flips between two spaces
 
    ```json
    "cmd-l": "last-space.toggle",
-   "cmd-shift-l": "last-space.pick"
+   "cmd-shift-l": "last-space.pick",
+   "cmd-k": "last-space.jump"
    ```
 
 4. Check it: `herdr-app check ~/.config/herdr-app/mods/last-space`.
@@ -35,6 +37,7 @@ A [Herdr](https://herdr.dev) mod with two jobs. One key flips between two spaces
 |---|---|---|
 | `cmd-l` | `last-space.toggle` | Switch to the other space in the pair. Opens the picker if the pair isn't set or a space in it closed. |
 | `cmd-shift-l` | `last-space.pick` | Open or close the picker. |
+| `cmd-k` | `last-space.jump` | Open or close the jump list. Enter shows the selected space or focuses the selected pane. |
 
 In the picker: type to filter, Backspace deletes (Cmd- or Alt-Backspace clears), ↑/↓ move, Enter toggles, Esc closes.
 

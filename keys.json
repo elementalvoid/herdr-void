@@ -64,7 +64,7 @@
     "ctrl-9": "space.select:9",
     "cmd-l": "last-space.toggle",
     "cmd-shift-l": "last-space.pick",
-    "cmd-k": "mod.open:jump",
+    "cmd-k": "last-space.jump",
     "ctrl-shift-u": "mod.open:unicode",
     "ctrl-cmd-p": "spotify-sidebar.toggle",
     "ctrl-cmd-left": "spotify-sidebar.previous",
