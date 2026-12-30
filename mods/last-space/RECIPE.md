@@ -5,6 +5,7 @@ Separately, when the space you're looking at closes, you land back on the space 
 before it instead of the neighbor Herdr picks.
 
 ![Last space](preview.png)
+![Jump](preview-jump.png)
 
 ## What you see
 
@@ -16,11 +17,14 @@ before it instead of the neighbor Herdr picks.
     (11, `dim`) on the right.
   - Filter field: 32px tall, radius 8, `background` fill, 1px `accent` border. Typed text in
     `foreground`, an `accent` "▏" caret, then a `dim` "Filter spaces…" placeholder while empty.
-  - Space list (scrolls): rows 30px tall, radius 6, padding 10. An 18px column holds an `accent` "●"
-    for spaces in the pair, then the name (truncated), a `dim` "current" on the shown space, then
-    the space's machine (`dim`, empty here). The selected row has an `accent` + `40` alpha
-    background and a hint on its right: "↵ add", "↵ remove", or "↵ replace <name>" when the
-    pair is full. Hover is `input`. Empty states: "No matches." / "No spaces open." in `muted`.
+  - Space list (scrolls): rows 30px tall, radius 6, padding 10. An 18px column holds the space's
+    8px color dot (as the sidebar colors it, see the jump list), then the name (truncated), a `dim`
+    "current" on the shown space, the space's machine (`dim`, empty here), the hint (selected row
+    only), and last a fixed 14px slot with an `accent` "✓" on spaces in the pair, so the check
+    doesn't move as the hint comes and goes. The selected row has an `accent` + `40` alpha
+    background. Hints: "↵ add", "↵ remove", or "↵ replace <pair[0]> · ⇧↵ replace <pair[1]>" when
+    the pair is full; Shift-Enter replaces `pair[1]` instead of `pair[0]`. Hover is `input`.
+    Empty states: "No matches." / "No spaces open." in `muted`.
   - A 1px `border` rule, then a footer of key hints (11px): key in `accent`, label in `dim`:
     `type filter`, `↑/↓ move`, `enter toggle`, `esc close`.
   - Order: the pair's spaces first, then alphabetical (case-insensitive, numeric). With a filter,
@@ -124,7 +128,7 @@ before it instead of the neighbor Herdr picks.
 - With two spaces in the pair, running `herdr-app do last-space.toggle` twice ends on the
   starting space (`herdr-app status` `space`).
 - After a toggle, with a full pair, selecting a space outside the pair shows "↵ replace <the
-  space you just left>" (`pair[0]`), and Enter swaps it in.
+  space you just left>" (`pair[0]`), and Enter swaps it in. Shift-Enter swaps out the other one.
 - `cmd-shift-l` pressed twice opens then closes the picker.
 - Visit A → C → B, close B: if Herdr shows C, you stay on C. Visit A → D → B, close B with
   Herdr showing C: you go back to D.

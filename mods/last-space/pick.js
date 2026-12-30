@@ -1,6 +1,7 @@
 // Choose the two spaces last-space toggles between (shared "last-space.pair").
 // Type to fuzzy-filter. ↑/↓ moves the selection; typing always goes to the filter.
 // Enter or click toggles a space in the pair. When full, a new pick replaces pair[0]
+// (Shift-Enter: pair[1] instead)
 // (the one you left, per main.js's [left, arrived] order). Esc closes.
 // A plain class main.js drives when opened as a dialog with props {pick: true}.
 // With props {pick: "jump"} it is a jump list instead: each space with its panes indented under it.
@@ -108,11 +109,12 @@ export class Pick {
     return Array.isArray(p) ? p.filter((id) => ids.includes(id)) : [];
   }
 
-  /** @param {import("herdr").SpaceInfo | undefined} s */
-  toggle(s) {
+  /** @param {import("herdr").SpaceInfo | undefined} s @param {boolean} [other] replace pair[1], not pair[0] */
+  toggle(s, other = false) {
     if (!s) return;
     const p = this.pair();
-    const next = p.includes(s.id) ? p.filter((id) => id !== s.id) : [...p, s.id].slice(-2);
+    const keep = other && p.length === 2 ? [p[0]] : p;
+    const next = p.includes(s.id) ? p.filter((id) => id !== s.id) : [...keep, s.id].slice(-2);
     setShared("last-space.pair", next);
     // The row moves when pinned or unpinned; keep the cursor on it.
     this.at = this.choices(next).findIndex((x) => x.id === s.id);
@@ -124,7 +126,8 @@ export class Pick {
     if (this.jump) return "↵ jump";
     if (pair.includes(s.id)) return "↵ remove";
     if (pair.length < 2) return "↵ add";
-    return `↵ replace ${spaces().find((x) => x.id === pair[0])?.name}`;
+    const name = (/** @type {string} */ id) => spaces().find((x) => x.id === id)?.name;
+    return `↵ replace ${name(pair[0])} · ⇧↵ replace ${name(pair[1])}`;
   }
 
   /** A space row. @param {Record<string, any>} t @param {Row} r @param {number} i @param {string[]} pair */
@@ -136,14 +139,14 @@ export class Pick {
       .when(i === this.at, (el) => el.bg(/** @type {any} */ (`${t.accent}40`)))
       .hover((st) => st.bg(t.input))
       .on_click(() => (this.jump ? this.go(r) : this.toggle(s)))
-      .child(this.jump
-        ? h_flex().w(18).flex_none().child(div().size(8).rounded_full().bg(spaceColor(t, s.id)))
-        : div().w(18).flex_none().text_color(t.accent).child(pair.includes(s.id) ? "●" : ""))
+      .child(h_flex().w(18).flex_none().child(div().size(8).rounded_full().bg(spaceColor(t, s.id))))
       .child(div().flex_1().truncate().child(s.name))
       .when(s.active, (el) => el.child(div().text_size(11).text_color(t.dim).mr(8).child("current")))
       .child(div().text_size(11).text_color(t.dim).child(s.machine ?? ""))
       // What Enter does to this row.
-      .when(i === this.at, (el) => el.child(div().ml(8).text_size(11).text_color(t.dim).child(this.hint(s, pair))));
+      .when(i === this.at, (el) => el.child(div().ml(8).text_size(11).text_color(t.dim).child(this.hint(s, pair))))
+      // Last, in a fixed slot, so the check stays put as the hint comes and goes.
+      .when(!this.jump, (el) => el.child(div().w(14).ml(8).flex_none().text_color(t.accent).child(pair.includes(s.id) ? "✓" : "")));
   }
 
   /** An indented pane row of the jump list. @param {Record<string, any>} t @param {Row} r @param {number} i */
@@ -180,7 +183,7 @@ export class Pick {
         if (e.key === "escape") closeOverlay(props().overlay);
         else if (e.key === "enter") {
           if (this.jump) this.go(list[this.at]);
-          else this.toggle(list[this.at]?.s);
+          else this.toggle(list[this.at]?.s, m.shift);
         }
         else if (e.key === "down" || e.key === "up") {
           if (list.length) this.at = (this.at + (e.key === "down" ? 1 : list.length - 1)) % list.length;
