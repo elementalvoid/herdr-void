@@ -646,9 +646,9 @@ export class SpaceList {
       const max = Math.max(8, Math.floor(((this.width ?? 260) - 16 - indent - 12 - 21 - 20 - (mine ? 30 : 0)) / 7.5));
       const label = p.name || (p.cwd && shortenCwd(p.cwd, machine ? null : home(), max)) || p.terminal;
       const full = p.name || p.cwd || p.terminal;
-      // One unit: [agent icon] folder [age] [status] over the git line; one highlight, one click.
+      // One unit: [program icon] folder [age] [status] over the git line; one highlight, one click.
       if (mine) this.agentOrder?.push(mine.agent.address);
-      const pic = mine ? appIcon(mine.agent.program, 15, t) : null;
+      const pic = appIcon(mine ? mine.agent.program : p.program, 15, t);
       const paneRow = v_flex()
         .id(`space-pane-${p.pane}`)
         .flex_none()
